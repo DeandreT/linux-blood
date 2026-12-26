@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTRATION_PLATFORM_KUNIT_TEST) += tests.o

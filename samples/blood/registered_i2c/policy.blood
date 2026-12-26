@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_therm
+
+// Register 0 holds a signed whole-degree reading. Check the scale before I/O.
+@overflow(wrap)
+pub fn decide(event: u64, reply: u64) -> u64 {
+    let pc = bk.pc(event)
+    if bk.entry(event) == 1u8 {
+        if pc == 0u8 { return driver_store(1000u16) }
+        if pc == 1u8 { return driver_start() }
+        if pc == 2u8 { return bk.finish(0i32) }
+    }
+    if bk.entry(event) == 2u8 {
+        if pc == 0u8 { return driver_load() }
+        if pc == 1u8 && driver_state(reply) == 1000i32 { return driver_read() }
+        if pc == 2u8 {
+            let raw = driver_sample(reply)
+            if raw < 0i32 { return bk.fail_errno((0i32 - raw).to_u16()) }
+            if raw >= 128i32 { return bk.finish((raw - 256i32) * 1000i32) }
+            return bk.finish(raw * 1000i32)
+        }
+    }
+    bk.fail_errno(71u16) // EPROTO
+}

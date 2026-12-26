@@ -1,0 +1,1 @@
+{"version":1,"name":"bk_therm","bus":"i2c","read":"smbus_byte","register":0}

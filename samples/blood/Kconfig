@@ -95,4 +95,62 @@ config SAMPLE_BLOOD_KUNIT_TEST
 
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_REGISTERED_I2C
+	tristate "Blood SMBus byte temperature sensor"
+	depends on I2C && HWMON && SYSFS
+	help
+	  Generate an I2C driver from a descriptor and Blood policy for a
+	  simulated sensor reporting signed whole degrees.
+
+	  To build as a module, choose M here. The module is called bk_therm.
+
+config SAMPLE_BLOOD_REGISTERED_WORD
+	tristate "Blood SMBus word temperature sensor"
+	depends on I2C && HWMON && SYSFS
+	help
+	  Generate an I2C driver for a simulated 12-bit temperature sensor
+	  reporting quarter-degree increments.
+
+	  To build as a module, choose M here. The module is called bk_word.
+
+config SAMPLE_BLOOD_REGISTERED_I2C_KUNIT_TEST
+	bool "KUnit tests for generated Blood I2C drivers"
+	depends on KUNIT=y && SAMPLE_BLOOD_REGISTERED_I2C=y
+	depends on SAMPLE_BLOOD_REGISTERED_WORD=y
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	help
+	  Exercise both built-in drivers with a virtual SMBus adapter.
+	  Check independent clients, transport errors and probe rollback.
+
+config SAMPLE_BLOOD_REGISTERED_PLATFORM
+	tristate "Blood delayed platform work"
+	help
+	  Generate a platform driver that queues one delayed work item and
+	  computes a time window from the device's committed state.
+
+	  To build as a module, choose M here. The module is called bk_tick.
+
+config SAMPLE_BLOOD_REGISTERED_NOW
+	tristate "Blood immediate platform work"
+	help
+	  Generate a platform driver that queues work with zero delay and
+	  uses Blood to select the highest pending priority.
+
+	  To build as a module, choose M here. The module is called bk_now.
+
+config SAMPLE_BLOOD_REGISTRATION_PLATFORM_KUNIT_TEST
+	bool "KUnit tests for generated Blood platform drivers"
+	depends on KUNIT=y && SAMPLE_BLOOD_REGISTERED_PLATFORM=y
+	depends on SAMPLE_BLOOD_REGISTERED_NOW=y && !DEBUG_TEST_DRIVER_REMOVE
+	help
+	  Check publication, rollback and synchronous cancellation for
+	  both built-in platform drivers using synthetic devices.
+
+config BLOOD_REG_KUNIT_TEST
+	bool "Blood register-offset lifetime tests"
+	depends on BLOOD_REG_OFFSETS && KUNIT=y
+	help
+	  Provide a private byte array per device and exercise two register
+	  windows using a directly linked Blood policy on detached devices.
+
 endif # BLOOD

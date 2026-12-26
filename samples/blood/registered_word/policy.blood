@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_word
+
+// Register 2 counts quarter degrees above -50 C. The top four bits must be zero.
+@overflow(wrap)
+pub fn decide(event: u64, reply: u64) -> u64 {
+    let pc = bk.pc(event)
+    if bk.entry(event) == 1u8 {
+        if pc == 0u8 { return driver_store(250u16) }
+        if pc == 1u8 { return driver_start() }
+        if pc == 2u8 { return bk.finish(0i32) }
+    }
+    if bk.entry(event) == 2u8 {
+        if pc == 0u8 { return driver_load() }
+        if pc == 1u8 && driver_state(reply) == 250i32 { return driver_read() }
+        if pc == 2u8 {
+            let raw = driver_sample(reply)
+            if raw < 0i32 { return bk.fail_errno((0i32 - raw).to_u16()) }
+            if raw > 4095i32 { return bk.fail_errno(34u16) }
+            return bk.finish(raw * 250i32 - 50000i32)
+        }
+    }
+    bk.fail_errno(71u16) // EPROTO
+}

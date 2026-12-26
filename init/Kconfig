@@ -2268,6 +2268,15 @@ config BLOOD
 
 	  If unsure, say N.
 
+config BLOOD_REG_OFFSETS
+	bool "Blood bounded platform register offsets"
+	depends on BLOOD && X86_64
+	help
+	  Provide managed register-offset reservations for synthetic devices.
+	  No hardware access or physical address mapping is involved.
+
+	  If unsure, say N.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

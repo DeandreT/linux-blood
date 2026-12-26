@@ -1,0 +1,1 @@
+{"version":1,"name":"bk_word","bus":"i2c","read":"smbus_word","register":2}

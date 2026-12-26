@@ -51,6 +51,24 @@ class CheckTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_asm(f"  0: {op}\n  4: retq\n")
 
+    def test_overflow_branches(self):
+        for branch in ("jo", "jno"):
+            def listing(target, end="retq"):
+                return ("0000000000000000 <leaf>:\n  0: addl %esi, %edi\n"
+                        f"  2: {branch} {target}\n  4: movl %edi, %eax\n  6: {end}\n")
+
+            check_asm(listing("0x6"))
+            check_asm(listing("0x6 <leaf+0x6>"))
+            for target in ("0x0", "0x2", "0x5", "0x8", "unknown", "*%rax", "*(%rax)",
+                           "0x6(%rax)", "0x6 <foreign+0x6>", "0x6 <leaf+0x4>", "0x6, %rax"):
+                with self.subTest(branch=branch, target=target), self.assertRaises(ValueError):
+                    check_asm(listing(target))
+            with self.assertRaises(ValueError):
+                check_asm(listing("0x6", "ud2") + "  8: retq\n")
+            for op in (f"set{branch[1:]} %al", f"cmov{branch[1:]}l %esi, %eax"):
+                with self.assertRaises(ValueError):
+                    check_asm(f"  0: {op}\n  4: retq\n")
+
     def test_relocations(self):
         text = "Relocations [\n Section (4) .rela.stack_sizes {\n 0x0 R_X86_64_64 .text 0x0\n }\n]\n"
         check_relocations("Relocations [\n]\n")

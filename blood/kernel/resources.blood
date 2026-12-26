@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Probe claims; work/drop select an existing reservation. The name selector
+// is an ordinal into the trusted binding's fixed name table.
+pub fn reg_index(index: u8, resume: u8) -> u64 {
+    request(0xa0u8, 11u8, resume, 0u16, index.to_u32())
+}
+
+pub fn reg_name(ordinal: u8, resume: u8) -> u64 {
+    request(0xa1u8, 11u8, resume, 0u16, ordinal.to_u32())
+}
+
+fn reg_key(reply: u64) -> u32 {
+    let op = previous_op(reply)
+    if op < 0xa0u8 || op > 0xa5u8 || previous_role(reply) != 11u8 ||
+        (reply >> 32u64).to_u16() != 0u16 || failed(reply) {
+        return 0u32
+    }
+    reply.to_u32() >> 8u32
+}
+
+// Caller checks the expected op when interpreting a byte. Non-data replies
+// (including release) do not grant a value.
+pub fn reg_byte(reply: u64) -> i32 {
+    if failed(reply) { return result(reply) }
+    let op = previous_op(reply)
+    if reg_key(reply) == 0u32 || op < 0xa2u8 || op > 0xa4u8 {
+        return -71i32
+    }
+    (reply & 255u64).to_i32()
+}
+
+fn reg_use(reply: u64, op: u8, payload: u16, resume: u8) -> u64 {
+    let key = reg_key(reply)
+    if key == 0u32 { return 0u64 }
+    request(op, 11u8, resume, (key >> 8u32).to_u16(),
+        ((key & 255u32) << 16u32) | payload.to_u32())
+}
+
+pub fn reg_start(reply: u64, resume: u8) -> u64 {
+    reg_use(reply, 0xa2u8, 0u16, resume)
+}
+
+pub fn reg_size(reply: u64, resume: u8) -> u64 {
+    reg_use(reply, 0xa3u8, 0u16, resume)
+}
+
+// The backend has no byte operations without BLOOD_REG_KUNIT_TEST.
+pub fn reg_test_read(reply: u64, offset: u8, resume: u8) -> u64 {
+    reg_use(reply, 0xa4u8, offset.to_u16() << 8u16, resume)
+}
+
+pub fn reg_test_write(reply: u64, offset: u8, value: u8, resume: u8) -> u64 {
+    reg_use(reply, 0xa5u8, (offset.to_u16() << 8u16) | value.to_u16(), resume)
+}
+
+pub fn reg_release(reply: u64, resume: u8) -> u64 {
+    reg_use(reply, 0xa6u8, 0u16, resume)
+}

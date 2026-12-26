@@ -9,3 +9,11 @@ obj-$(CONFIG_SAMPLE_BLOOD_USB_METER) += usb_meter/
 obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK) += platform_work/
 
 obj-$(CONFIG_SAMPLE_BLOOD_KUNIT_TEST) += kunit/
+
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_I2C) += registered_i2c/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_WORD) += registered_word/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_PLATFORM) += registered_platform/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_NOW) += registered_now/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_I2C_KUNIT_TEST) += registration_i2c_test/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTRATION_PLATFORM_KUNIT_TEST) += registration_platform_test/
+obj-$(CONFIG_BLOOD_REG_KUNIT_TEST) += reg_kunit/

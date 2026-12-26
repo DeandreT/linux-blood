@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_reg_test
+
+fn probe(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 { return bk.reg_index(0u8, 1u8) }
+    if pc == 1u8 { return bk.reg_start(reply, 2u8) }
+    if pc == 2u8 {
+        if bk.reg_byte(reply) != 8i32 { return bk.fail_errno(34u16) }
+        return bk.reg_size(reply, 3u8)
+    }
+    if pc == 3u8 {
+        if bk.reg_byte(reply) != 4i32 { return bk.fail_errno(34u16) }
+        return bk.reg_name(1u8, 4u8)
+    }
+    if pc == 4u8 { return bk.reg_size(reply, 5u8) }
+    if pc == 5u8 {
+        if bk.reg_byte(reply) != 8i32 { return bk.fail_errno(34u16) }
+        return bk.finish(0i32)
+    }
+    0u64
+}
+
+@c_fn("bk_reg_test_step_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_reg_test_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 4u8 ||
+        bk.flags(event) != 0u8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let entry = bk.entry(event)
+    let pc = bk.pc(event)
+    let channel = bk.channel(event)
+    if entry == 1u8 && channel == 0u8 { return probe(pc, reply) }
+    if channel > 1u8 { return 0u64 }
+    if entry == 0x80u8 {
+        if pc == 0u8 { return bk.reg_index(channel, 1u8) }
+        if pc == 1u8 { return bk.reg_release(reply, 2u8) }
+        if pc == 2u8 { return bk.finish(0i32) }
+    }
+    if entry == 3u8 {
+        if pc == 0u8 { return bk.reg_name(channel, 1u8) }
+        if pc == 1u8 || pc == 3u8 {
+            let offset = if pc == 1u8 && channel == 0u8 { 3u8 } else { 7u8 }
+            return bk.reg_test_read(reply, offset, pc + 1u8)
+        }
+        if pc == 2u8 && channel == 0u8 { return bk.finish(bk.reg_byte(reply)) }
+        if pc == 2u8 {
+            let prior = bk.reg_byte(reply)
+            if prior < 0i32 || prior >= 255i32 { return bk.fail_errno(34u16) }
+            return bk.reg_test_write(reply, 7u8, (prior + 1i32).to_u8(), 3u8)
+        }
+        if pc == 4u8 { return bk.finish(bk.reg_byte(reply)) }
+    }
+    0u64
+}

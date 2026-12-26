@@ -167,8 +167,16 @@ def check_asm(asm):
     cc = r"(?:a|ae|b|be|g|ge|l|le|e|ne|z|nz|s|ns)"
     for addr, insn, args in rows:
         args = args.split("#", 1)[0].strip()
-        if re.fullmatch("j" + cc + "|jmp", insn):
-            target = re.match(r"\s*0x([0-9a-f]+)", args)
+        if re.fullmatch("j" + cc + "|jmp|jo|jno", insn):
+            if insn in ("jo", "jno"):
+                # These overflow conditions apply only to direct branches.
+                target = re.fullmatch(r"0x([0-9a-f]+)(?: <(\w+)\+0x([0-9a-f]+)>)?", args)
+                if target and target[2]:
+                    require(re.search(rf"^0+ <{target[2]}>:$", asm, re.M) and
+                            int(target[1], 16) == int(target[3], 16),
+                            f"nonlocal branch at {addr}: {insn} {args}")
+            else:
+                target = re.match(r"\s*0x([0-9a-f]+)", args)
             require(target and int(target[1], 16) in addresses and
                     int(target[1], 16) > int(addr, 16), f"unsafe branch at {addr}: {insn} {args}")
             continue
@@ -242,6 +250,43 @@ def align_metadata(shards, work):
         shards[i].write_text(layout + "\n" + text)
 
 
+def scalar_helpers(text, symbol):
+    """Admit only a shallow graph of small, pure integer leaves."""
+    heads = re.findall(r"^define .*", text, re.M)
+    if not 2 <= len(heads) <= 8 or re.search(
+            r"^declare |^@|^module asm|\sasm\s|target-features|"
+            r"\b(?:noinline|optnone|naked|convergent|returns_twice|strictfp|personality|"
+            r"ptr|invoke|alloca|load|store|float|double|unreachable|poison|undef)\b", text, re.M):
+        return []
+    attrs = dict(re.findall(r"^attributes #(\d+) = \{ (.*) \}$", text, re.M))
+    entry = [h for h in heads if re.match(rf"define (?:dso_local )?hidden .* @{symbol}\(", h)]
+    if len(entry) != 1:
+        return []
+    common, helpers = set(), []
+    for head in heads:
+        group = re.search(r" #(\d+)(?: align \d+)? \{$", head)
+        flags = attrs.get(group[1], "") if group else ""
+        if not all(f in flags.split() for f in ("norecurse", "nounwind", "willreturn", "memory(none)")):
+            return []
+        common.add(tuple(f for f in flags.split() if f not in ("noredzone", "inlinehint")))
+        if head == entry[0]:
+            continue
+        match = re.match(r'define hidden fastcc (?:noundef |range\([^)]+\) )*i\d+ '
+                         r'@"([a-zA-Z_.$][\w.$]*)"\(', head)
+        if not match or re.search(r"[<>{}*]|\.\.\.|\b(?:half|bfloat|x86_fp80|fp128)\b", head[:-1]):
+            return []
+        body = text.split(head, 1)[1].split("\n}", 1)[0]
+        ops = re.findall(r"^  (?:%[-\w.]+ = )?(\w+)", body, re.M)
+        if (not 1 <= len(ops) <= 64 or re.search(r"[@<>]", body) or
+                set(ops) - {"icmp", "select", "zext", "sext", "trunc", "and", "or", "xor",
+                            "add", "sub", "phi", "br", "ret", "lshr", "ashr", "shl", "freeze"}):
+            return []
+        helpers.append(match[1])
+    if len(common) != 1 or not 1 <= len(re.findall(r"\bcall\b", text)) <= 8:
+        return []
+    return helpers
+
+
 def emit(run, blood, entry, symbol, work):
     run(blood, "check")
     ir = work / "ir"
@@ -260,6 +305,19 @@ def emit(run, blood, entry, symbol, work):
         "-force-attribute=" + symbol + ":noredzone",
         "-force-remove-attribute=" + symbol + ":uwtable", linked, "-o", optimized)
     run("llvm-extract", "--recursive", "--func=" + symbol, "-S", optimized, "-o", leaf)
+    # Normalize the kernel ABI before inlining. Keep the entire result for check_ir.
+    if leaf.stat().st_size <= 65536:
+        helpers = scalar_helpers(leaf.read_text(), symbol)
+        if helpers:
+            compact = work / "compact.ll"
+            run("opt", "-mcpu=x86-64", "-switch-to-lookup=false",
+                "-passes=verify,internalize,globaldce,forceattrs,default<O2>,globaldce,"
+                "function(lower-switch,instnamer),verify",
+                "-internalize-public-api-list=" + symbol,
+                *(f"-force-attribute={h}:{a}" for h in helpers for a in ("noredzone", "alwaysinline")),
+                "-S", leaf, "-o", compact)
+            require(compact.stat().st_size <= 131072, "expanded scalar policy too large")
+            return compact
     return leaf
 
 

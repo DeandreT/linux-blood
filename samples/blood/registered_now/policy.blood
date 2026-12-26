@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_now
+
+// Pending bits, low to high: maintenance, warning, fault. Report the highest.
+pub fn decide(event: u64, reply: u64) -> u64 {
+    let pc = bk.pc(event)
+    if bk.entry(event) == 1u8 {
+        if pc == 0u8 { return driver_store(5u16) }
+        if pc == 1u8 { return driver_start() }
+        if pc == 2u8 { return bk.finish(0i32) }
+    }
+    if bk.entry(event) == 3u8 {
+        if pc == 0u8 { return driver_load() }
+        if pc == 1u8 {
+            let pending = driver_state(reply)
+            if pending < 0i32 { return bk.fail_errno(71u16) }
+            if pending > 7i32 { return bk.fail_errno(34u16) }
+            if pending >= 4i32 { return bk.finish(3i32) }
+            if pending >= 2i32 { return bk.finish(2i32) }
+            return bk.finish(pending)
+        }
+    }
+    bk.fail_errno(71u16) // EPROTO
+}
