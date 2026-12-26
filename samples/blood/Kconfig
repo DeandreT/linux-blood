@@ -153,4 +153,68 @@ config BLOOD_REG_KUNIT_TEST
 	  Provide a private byte array per device and exercise two register
 	  windows using a directly linked Blood policy on detached devices.
 
+source "samples/blood/platform_client/Kconfig"
+
+config SAMPLE_BLOOD_OWNED
+	tristate "Blood bounded vector module"
+	depends on m
+	help
+	  Allocate and populate a small vector and read the selected end
+	  through a Blood policy. Release the vector when the module exits.
+
+config SAMPLE_BLOOD_OWNED_KUNIT_TEST
+	bool "KUnit tests for Blood owned storage"
+	depends on KUNIT=y
+	help
+	  Exercise the Blood byte buffer policy and the native owned scalar
+	  and vector helpers. Test allocation errors using a per-owner switch.
+
+config BLOOD_SYNC_KUNIT_TEST
+	bool "Blood synchronization and waiter tests"
+	depends on BLOOD_SYNC && SAMPLES && KUNIT=y
+	help
+	  Exercise the Blood service with private in-memory state and kernel
+	  threads, including cancellation, teardown and failed setup.
+
+config SAMPLE_BLOOD_DEVICES
+	bool "Blood software device sample"
+	depends on BLOOD_SOFTWARE_DEVICES
+	help
+	  Create and tear down two synthetic device layouts during boot.
+
+config SAMPLE_BLOOD_DEVICES_KUNIT_TEST
+	bool "KUnit tests for Blood software devices"
+	depends on SAMPLE_BLOOD_DEVICES && KUNIT=y && !DEBUG_KOBJECT_RELEASE
+	help
+	  Exercise matching, rollback, detach and final reference release
+	  using only the built-in simulated devices.
+
+config SAMPLE_BLOOD_REGISTERED_CONTROL
+	tristate "Blood virtual USB control temperature sample"
+	depends on USB && SYSFS
+	help
+	  Use a generated interface driver to read a signed temperature
+	  on a virtual USB fixture. No static USB IDs are registered.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_REGISTERED_BULK
+	tristate "Blood virtual USB bulk voltage sample"
+	depends on USB && SYSFS
+	help
+	  Use a generated interface driver to read a voltage on a virtual
+	  USB fixture. No static USB IDs are registered.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_REGISTERED_USB_KUNIT_TEST
+	bool "KUnit tests for the generated Blood USB drivers"
+	depends on KUNIT=y && !USB_LED_TRIG
+	depends on SAMPLE_BLOOD_REGISTERED_CONTROL=y && SAMPLE_BLOOD_REGISTERED_BULK=y
+	help
+	  Exercise both registered drivers and the USB message paths with
+	  a private host controller that supplies synthetic data in memory.
+
+	  If unsure, say N.
+
 endif # BLOOD

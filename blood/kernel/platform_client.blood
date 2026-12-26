@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Probe-only property profile. The saved bit carries a policy preference.
+pub fn pc_adapter_index() -> u64 {
+    request(0xb0u8, 12u8, 1u8, 0u16, 0u32)
+}
+
+pub fn pc_get_adapter(index: u16) -> u64 {
+    request(0xb1u8, 12u8, 2u8, 0u16, index.to_u32())
+}
+
+/// Returns 0 or 1 when present, 2 when omitted.
+pub fn pc_optional_lane() -> u64 {
+    request(0xb2u8, 12u8, 3u8, 0u16, 0u32)
+}
+
+fn pc_preference(second: bool) -> u16 {
+    if second { 1u16 } else { 0u16 }
+}
+
+pub fn pc_route_choice(second: bool) -> u64 {
+    request(0xb3u8, 12u8, 4u8, pc_preference(second), 0u32)
+}
+
+pub fn pc_swap_flag(second: bool) -> u64 {
+    request(0xb4u8, 12u8, 5u8, pc_preference(second), 0u32)
+}
+
+/// Low and high bytes retain the original order of the two addresses.
+pub fn pc_address_pair(second: bool) -> u64 {
+    request(0xb5u8, 12u8, 6u8, pc_preference(second), 0u32)
+}
+
+pub fn pc_create_client(address: u8) -> u64 {
+    if address < 8u8 || address > 119u8 { return 0u64 }
+    request(0xb6u8, 12u8, 7u8, 0u16, address.to_u32())
+}

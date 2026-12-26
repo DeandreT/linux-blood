@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_control
+
+// The fixture sign-extends a 12-bit temperature in eighths of a degree.
+@overflow(wrap)
+pub fn decide(event: u64, reply: u64) -> u64 {
+    let pc = bk.pc(event)
+    if bk.entry(event) == 1u8 && pc == 0u8 { return bk.finish(0i32) }
+    if bk.entry(event) == 128u8 {
+        if pc == 0u8 { return driver_control_read() }
+        if pc == 1u8 {
+            let word = driver_control_sample(reply)
+            if word < 0i32 { return bk.fail_errno(71u16) }
+            if word <= 2047i32 { return bk.finish(word * 125i32) }
+            if word >= 63488i32 { return bk.finish((word - 65536i32) * 125i32) }
+            return bk.fail_errno(34u16) // ERANGE
+        }
+    }
+    bk.fail_errno(71u16) // EPROTO
+}

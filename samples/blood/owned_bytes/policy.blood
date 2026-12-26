@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_owned_bytes
+
+// One byte per invocation. A separate invocation reads the chosen offset.
+@c_fn("bk_bytes_step_v1", signal_safe: true)
+pub fn bk_bytes_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0xc1u8 ||
+        bk.saved(event) != 0u16 || bk.flags(event) != 0u8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    let entry = bk.entry(event)
+    let byte = bk.channel(event)
+    if pc == 0u8 {
+        if entry == 0xc0u8 { return bk.buffer_u8(2u16, 1u8) }
+        if entry == 0xc1u8 { return bk.append_u8(byte, 1u8) }
+        if entry == 0xc2u8 { return bk.owned_read(byte, 1u8) }
+        if entry == 0xc3u8 { return bk.write_u8(0u8, byte, 1u8) }
+        if entry == 0xc4u8 { return bk.owned_release(1u8) }
+    }
+    if pc == 1u8 {
+        if entry == 0xc2u8 {
+            let data = bk.read_u8_result(reply)
+            if data < 0i32 { return bk.fail_errno(71u16) }
+            return bk.finish(data)
+        }
+        return bk.finish(0i32)
+    }
+    0u64
+}

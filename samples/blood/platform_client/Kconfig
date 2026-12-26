@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SAMPLE_BLOOD_PLATFORM_CLIENT
+	tristate "Blood software-node platform to I2C client sample"
+	depends on BLOOD && I2C
+	help
+	  Bind an explicitly supplied resource-free software-node fixture.
+	  Create a synthetic client on a virtual adapter for the binding's lifetime.
+
+config SAMPLE_BLOOD_PLATFORM_CLIENT_KUNIT_TEST
+	bool "Test Blood platform properties and managed I2C clients" if !KUNIT_ALL_TESTS
+	depends on KUNIT=y && SAMPLE_BLOOD_PLATFORM_CLIENT=y
+	default KUNIT_ALL_TESTS
+	help
+	  Exercise actual platform and I2C registration with a private software bus.

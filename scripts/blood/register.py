@@ -16,7 +16,13 @@ READS = {
     "smbus_byte": ("BK_OP_SMBUS_READ_BYTE", "smbus_read_byte", "smbus_byte_result"),
     "smbus_word": ("BK_OP_SMBUS_READ_WORD", "smbus_read_word", "smbus_word_result"),
 }
-BUSES = {"i2c": 2, "platform": 4}
+USB_READS = {
+    "control_le16": ("BK_OP_USB_CONTROL_READ_LE16", "usb_control_read_le16",
+                     "control", 0, 0x50),
+    "bulk_le16": ("BK_OP_USB_BULK_READ_LE16", "usb_bulk_read_le16",
+                  "bulk", 0x81, 0x51),
+}
+BUSES = {"i2c": 2, "usb": 3, "platform": 4}
 LICENSE = "// SPDX-License-Identifier: GPL-2.0-only\n"
 
 
@@ -45,7 +51,14 @@ def descriptor(data, name):
     bus = spec.get("bus")
     require(type(bus) is str and bus in BUSES, "unknown bus")
     keys = {"version", "name", "bus"}
-    keys.update({"read", "register"} if bus == "i2c" else {"delay_ms"})
+    if bus == "usb":
+        kind = spec.get("read")
+        require(type(kind) is str and kind in USB_READS, "unknown USB read")
+        keys.update({"read", "endpoint", "length", "timeout_ms"})
+        if kind == "control_le16":
+            keys.add("request")
+    else:
+        keys.update({"read", "register"} if bus == "i2c" else {"delay_ms"})
     require(spec.keys() == keys, "incorrect descriptor fields")
     require(type(spec["version"]) is int and spec["version"] == 1, "expected version 1")
     require(re.fullmatch(r"bk_[a-z][a-z0-9_]{0,14}", name) and spec["name"] == name,
@@ -53,6 +66,12 @@ def descriptor(data, name):
     if bus == "i2c":
         require(type(spec["read"]) is str and spec["read"] in READS, "unknown read")
         integer(spec["register"], 255)
+    elif bus == "usb":
+        fixed = {"endpoint": USB_READS[kind][3], "length": 2, "timeout_ms": 500}
+        if kind == "control_le16":
+            fixed["request"] = 1
+        for key, value in fixed.items():
+            require(type(spec[key]) is int and spec[key] == value, f"invalid USB {key}")
     else:
         integer(spec["delay_ms"], 60000)
     return spec
@@ -65,6 +84,14 @@ def native(spec):
         op = READS[spec["read"]][0]
         settings = (f"#define BK_DRIVER_READ_OP {op}\n"
                     f"#define BK_DRIVER_REGISTER {spec['register']}")
+    elif bus == "usb":
+        settings = (f"#define BK_DRIVER_READ_OP {USB_READS[spec['read']][0]}\n"
+                    f"#define BK_DRIVER_ENDPOINT {spec['endpoint']}\n"
+                    f"#define BK_DRIVER_LENGTH {spec['length']}\n"
+                    f"#define BK_DRIVER_TIMEOUT_MS {spec['timeout_ms']}\n"
+                    f"#define BK_DRIVER_USB_INSTANCE {name}_usb_driver")
+        if "request" in spec:
+            settings += f"\n#define BK_DRIVER_REQUEST {spec['request']}"
     else:
         settings = f"#define BK_DRIVER_DELAY_MS {spec['delay_ms']}"
     return LICENSE + f"""#include <linux/module.h>
@@ -92,8 +119,44 @@ def manifest(name):
 """
 
 
+def usb_binding(spec):
+    name = spec["name"]
+    _, constructor, method, _, opcode = USB_READS[spec["read"]]
+    return LICENSE + f"""namespace {name}
+
+pub fn driver_{method}_read() -> u64 {{ bk.{constructor}(1u8) }}
+
+pub fn driver_{method}_sample(reply: u64) -> i32 {{
+    if bk.previous_op(reply) != {opcode}u8 || bk.previous_role(reply) != 6u8 ||
+        (reply >> 32u64).to_u16() != 0u16 {{ return -71i32 }}
+    let value = bk.result(reply)
+    if value < -4095i32 || value > 65535i32 {{ return -71i32 }}
+    value
+}}
+
+@c_fn("{name}_step_v1", signal_safe: true)
+pub fn {name}_step_v1(event: u64, reply: u64) -> u64 {{
+    if bk.version(event) != 1u8 || bk.bus(event) != 3u8 ||
+        bk.channel(event) != 0u8 || bk.saved(event) != 0u16 ||
+        bk.flags(event) != 0u8 {{ return 0u64 }}
+    if bk.pc(event) == 0u8 {{
+        if reply != 0u64 {{ return 0u64 }}
+    }} else {{
+        if bk.entry(event) != 128u8 || bk.pc(event) != 1u8 {{ return 0u64 }}
+        if bk.failed(reply) {{
+            if driver_{method}_sample(reply) != bk.result(reply) {{ return 0u64 }}
+            return bk.propagate(reply)
+        }}
+    }}
+    decide(event, reply)
+}}
+"""
+
+
 def binding(spec):
     name, bus = spec["name"], spec["bus"]
+    if bus == "usb":
+        return usb_binding(spec)
     if bus == "i2c":
         start = "bk.publish_temp(2u8)"
         _, read, decode = READS[spec["read"]]

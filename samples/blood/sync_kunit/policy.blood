@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_sync_test
+
+fn done(reply: u64) -> u64 {
+    let value = bk.sync_value(reply)
+    if value < 0i32 { return bk.fail_errno(71u16) }
+    bk.finish(value)
+}
+
+@c_fn("bk_sync_test_step_v1", signal_safe: true)
+pub fn bk_sync_test_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0x8eu8 ||
+        bk.entry(event) != 0x8eu8 || bk.flags(event) != 0u8 ||
+        bk.saved(event) != 0u16 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let channel = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 && reply == 0u64 {
+        if channel == 0u8 { return bk.sync_task(1u8) }
+        if channel == 1u8 { return bk.sync_add(43u16, 1u8) }
+        if channel == 2u8 { return bk.sync_publish(1u8) }
+        if channel == 3u8 { return bk.sync_cancel(1u8) }
+        if channel == 4u8 { return bk.sync_task(1u8) }
+        if channel == 5u8 { return bk.sync_wait(10u16, 1u8) }
+        if channel == 6u8 { return bk.sync_cmpxchg(0u16, 4095u16, 1u8) }
+        if channel == 7u8 { return bk.sync_cmpxchg(0u16, 1u16, 1u8) }
+        if channel == 8u8 { return bk.sync_atomic_load(1u8) }
+        if channel == 9u8 { return bk.sync_sub(1u16, 1u8) }
+        if channel == 10u8 { return bk.sync_counter(1u8) }
+        if channel == 11u8 { return bk.sync_add(65535u16, 1u8) }
+    }
+    if pc == 1u8 {
+        if channel == 0u8 {
+            if !bk.sync_is_kthread(reply) { return bk.fail_errno(1u16) }
+            if bk.sync_cancelled(reply) { return bk.fail_errno(125u16) }
+            return bk.sync_wait(2000u16, 2u8)
+        }
+        if channel == 1u8 { return bk.sync_sub(1u16, 2u8) }
+        return done(reply)
+    }
+    if pc == 2u8 { return done(reply) }
+    0u64
+}

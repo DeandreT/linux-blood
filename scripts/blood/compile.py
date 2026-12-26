@@ -166,10 +166,17 @@ def check_asm(asm):
     addresses = {int(addr, 16) for addr, _, _ in rows}
     cc = r"(?:a|ae|b|be|g|ge|l|le|e|ne|z|nz|s|ns)"
     for addr, insn, args in rows:
+        if insn == "cmovoq":
+            # Only a 64-bit select between caller-saved GPRs. Check the
+            # complete operand field before stripping any annotations.
+            reg64 = r"%r(?:ax|cx|dx|si|di|8|9|10|11)"
+            require(re.fullmatch(rf"[ \t]*{reg64},[ \t]*{reg64}[ \t]*", args),
+                    f"unsafe overflow move at {addr}: {args}")
+            continue
         args = args.split("#", 1)[0].strip()
         if re.fullmatch("j" + cc + "|jmp|jo|jno", insn):
             if insn in ("jo", "jno"):
-                # These overflow conditions apply only to direct branches.
+                # Overflow jumps must stay within this function.
                 target = re.fullmatch(r"0x([0-9a-f]+)(?: <(\w+)\+0x([0-9a-f]+)>)?", args)
                 if target and target[2]:
                     require(re.search(rf"^0+ <{target[2]}>:$", asm, re.M) and

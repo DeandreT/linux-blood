@@ -1,0 +1,1 @@
+{"version":1,"name":"bk_bulk","bus":"usb","read":"bulk_le16","endpoint":129,"length":2,"timeout_ms":500}

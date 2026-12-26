@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_owned
+
+@c_fn("bk_owned_step_v1", signal_safe: true)
+pub fn bk_owned_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0xc0u8 ||
+        bk.saved(event) != 0u16 || bk.flags(event) != 0u8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    let entry = bk.entry(event)
+    if entry == 0xc0u8 {
+        if pc == 0u8 { return bk.vector_u16(1u16, 1u8) }
+        if pc == 1u8 { return bk.append_u16(72u16, 2u8) }
+        if pc == 2u8 { return bk.owned_reserve(3u16, 3u8) }
+        if pc == 3u8 { return bk.append_u16(108u16, 4u8) }
+        if pc == 4u8 { return bk.append_u16(200u16, 5u8) }
+        if pc == 5u8 { return bk.finish(0i32) }
+    }
+    if entry == 0xc1u8 {
+        if pc == 0u8 {
+            if bk.channel(event) == 0u8 { return bk.owned_read(0u8, 1u8) }
+            return bk.owned_read(2u8, 1u8)
+        }
+        if pc == 1u8 {
+            let value = bk.read_u16_result(reply)
+            if value < 0i32 { return bk.fail_errno(71u16) }
+            return bk.finish(value)
+        }
+    }
+    if entry == 0xc2u8 {
+        if pc == 0u8 { return bk.owned_release(1u8) }
+        if pc == 1u8 { return bk.finish(0i32) }
+    }
+    0u64
+}

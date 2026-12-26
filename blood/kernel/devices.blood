@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Software-device operations use no continuation data or external handles.
+pub fn devices_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0xe0u8 &&
+        saved(event) == 0u16 && flags(event) == 0u8
+}
+
+pub fn devices_create(with_monitor: bool) -> u64 {
+    if with_monitor { return request(0xe0u8, 15u8, 1u8, 0u16, 2u32) }
+    request(0xe0u8, 15u8, 1u8, 0u16, 1u32)
+}
+
+pub fn devices_source() -> u64 {
+    request(0xe1u8, 15u8, 2u8, 0u16, 0u32)
+}
+
+pub fn devices_monitor() -> u64 {
+    request(0xe2u8, 15u8, 3u8, 0u16, 0u32)
+}
+
+pub fn devices_bound() -> u64 {
+    request(0xe3u8, 15u8, 1u8, 0u16, 0u32)
+}
+
+pub fn devices_detach_monitor() -> u64 {
+    request(0xe4u8, 15u8, 1u8, 0u16, 0u32)
+}
+
+pub fn devices_created(reply: u64) -> bool { reply == 0xe00f000000000000u64 }
+pub fn devices_source_added(reply: u64) -> bool { reply == 0xe10f000000000000u64 }
+pub fn devices_monitor_added(reply: u64) -> bool { reply == 0xe20f000000000000u64 }
+pub fn devices_detached(reply: u64) -> bool { reply == 0xe40f000000000000u64 }
+
+// Bound registration values, low byte source, high byte optional monitor.
+pub fn devices_state(reply: u64) -> i32 {
+    if (reply >> 16u64) != 0xe30f00000000u64 { return -71i32 }
+    result(reply)
+}

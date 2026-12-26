@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_platform_client
+
+// An absent lane selects the first entry. The route and board wiring
+// independently reverse that preference; the array itself is never sorted.
+@c_fn("bk_platform_client_step_v1", signal_safe: true)
+pub fn bk_platform_client_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.entry(event) != 1u8 || bk.bus(event) != 4u8 ||
+        bk.channel(event) != 0u8 || bk.flags(event) != 0u8 || bk.saved(event) > 1u16 {
+        return 0u64
+    }
+    let pc = bk.pc(event)
+    if pc == 0u8 && reply == 0u64 { return bk.pc_adapter_index() }
+    if bk.previous_role(reply) != 12u8 || (reply >> 32u64).to_u16() != 0u16 {
+        return 0u64
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let op = bk.previous_op(reply)
+    let value = bk.result(reply)
+    let second = bk.saved(event) == 1u16
+    if pc == 1u8 && op == 0xb0u8 && value <= 65535i32 {
+        return bk.pc_get_adapter(value.to_u16())
+    }
+    if pc == 2u8 && op == 0xb1u8 && value == 0i32 { return bk.pc_optional_lane() }
+    if pc == 3u8 && op == 0xb2u8 && value <= 2i32 {
+        return bk.pc_route_choice(value == 1i32)
+    }
+    if pc == 4u8 && op == 0xb3u8 && value <= 1i32 {
+        return bk.pc_swap_flag(second != (value == 1i32))
+    }
+    if pc == 5u8 && op == 0xb4u8 && value <= 1i32 {
+        return bk.pc_address_pair(second != (value == 1i32))
+    }
+    if pc == 6u8 && op == 0xb5u8 && value <= 65535i32 {
+        if second { return bk.pc_create_client((reply >> 8u64).to_u8()) }
+        return bk.pc_create_client(reply.to_u8())
+    }
+    if pc == 7u8 && op == 0xb6u8 && value == 0i32 { return bk.finish(0i32) }
+    0u64
+}

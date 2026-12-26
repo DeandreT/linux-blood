@@ -17,3 +17,12 @@ obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_NOW) += registered_now/
 obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_I2C_KUNIT_TEST) += registration_i2c_test/
 obj-$(CONFIG_SAMPLE_BLOOD_REGISTRATION_PLATFORM_KUNIT_TEST) += registration_platform_test/
 obj-$(CONFIG_BLOOD_REG_KUNIT_TEST) += reg_kunit/
+
+obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_CLIENT) += platform_client/
+obj-$(CONFIG_SAMPLE_BLOOD_OWNED) += owned/
+obj-$(CONFIG_SAMPLE_BLOOD_OWNED_KUNIT_TEST) += owned_bytes/
+obj-$(CONFIG_BLOOD_SYNC_KUNIT_TEST) += sync_kunit/
+obj-$(CONFIG_SAMPLE_BLOOD_DEVICES) += devices/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_CONTROL) += registered_control/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_BULK) += registered_bulk/
+obj-$(CONFIG_SAMPLE_BLOOD_REGISTERED_USB_KUNIT_TEST) += registration_usb_test/

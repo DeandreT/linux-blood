@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn sync_atomic_load(resume: u8) -> u64 {
+    request(0xd0u8, 14u8, resume, 0u16, 0u32)
+}
+
+pub fn sync_cmpxchg(expected: u16, desired: u16, resume: u8) -> u64 {
+    if expected > 4095u16 || desired > 4095u16 { return 0u64 }
+    request(0xd1u8, 14u8, resume, 0u16, (expected.to_u32() << 12u32) | desired.to_u32())
+}
+
+pub fn sync_counter(resume: u8) -> u64 {
+    request(0xd2u8, 14u8, resume, 0u16, 0u32)
+}
+
+pub fn sync_add(amount: u16, resume: u8) -> u64 {
+    if amount == 0u16 { return 0u64 }
+    request(0xd3u8, 14u8, resume, 0u16, amount.to_u32())
+}
+
+pub fn sync_sub(amount: u16, resume: u8) -> u64 {
+    if amount == 0u16 { return 0u64 }
+    request(0xd4u8, 14u8, resume, 0u16, amount.to_u32())
+}
+
+pub fn sync_task(resume: u8) -> u64 {
+    request(0xd5u8, 14u8, resume, 0u16, 0u32)
+}
+
+pub fn sync_publish(resume: u8) -> u64 {
+    request(0xd6u8, 14u8, resume, 0u16, 0u32)
+}
+
+pub fn sync_wait(ms: u16, resume: u8) -> u64 {
+    if ms == 0u16 || ms > 2000u16 { return 0u64 }
+    request(0xd7u8, 14u8, resume, 0u16, ms.to_u32())
+}
+
+pub fn sync_cancel(resume: u8) -> u64 {
+    request(0xd8u8, 14u8, resume, 0u16, 0u32)
+}
+
+pub fn sync_value(reply: u64) -> i32 {
+    let op = previous_op(reply)
+    if op < 0xd0u8 || op > 0xd8u8 || previous_role(reply) != 14u8 ||
+        (reply >> 32u64).to_u16() != 0u16 { return -71i32 }
+    let value = result(reply)
+    if value < -4095i32 || value > 65535i32 { return -71i32 }
+    if op <= 0xd1u8 && value > 4095i32 { return -71i32 }
+    if op == 0xd5u8 && value > 15i32 { return -71i32 }
+    if op == 0xd8u8 && value > 0i32 { return -71i32 }
+    value
+}
+
+pub fn sync_is_kthread(reply: u64) -> bool {
+    let value = sync_value(reply)
+    previous_op(reply) == 0xd5u8 && value >= 0i32 && (value & 1i32) != 0i32
+}
+
+pub fn sync_cancelled(reply: u64) -> bool {
+    let value = sync_value(reply)
+    previous_op(reply) == 0xd5u8 && value >= 0i32 && (value & 4i32) != 0i32
+}

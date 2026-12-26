@@ -1,0 +1,1 @@
+{"version":1,"name":"bk_control","bus":"usb","read":"control_le16","endpoint":0,"request":1,"length":2,"timeout_ms":500}

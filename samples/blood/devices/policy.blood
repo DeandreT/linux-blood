@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_device_sample
+
+// A single source reports its own registration value.
+fn standalone(entry: u8, pc: u8, reply: u64) -> u64 {
+    if entry == 1u8 {
+        if pc == 0u8 && reply == 0u64 { return bk.devices_create(false) }
+        if pc == 1u8 && bk.devices_created(reply) { return bk.devices_source() }
+        if pc == 2u8 && bk.devices_source_added(reply) { return bk.finish(0i32) }
+    }
+    if entry == 0xe0u8 {
+        if pc == 0u8 && reply == 0u64 { return bk.devices_bound() }
+        if pc == 1u8 && bk.devices_state(reply) == 17i32 { return bk.finish(17i32) }
+    }
+    0u64
+}
+
+// A monitor depends on a source. Sum their values until the monitor detaches.
+@overflow(wrap)
+fn monitored(entry: u8, pc: u8, reply: u64) -> u64 {
+    if entry == 1u8 {
+        if pc == 0u8 && reply == 0u64 { return bk.devices_create(true) }
+        if pc == 1u8 && bk.devices_created(reply) { return bk.devices_source() }
+        if pc == 2u8 && bk.devices_source_added(reply) { return bk.devices_monitor() }
+        if pc == 3u8 && bk.devices_monitor_added(reply) { return bk.finish(0i32) }
+    }
+    if entry == 0xe0u8 {
+        if pc == 0u8 && reply == 0u64 { return bk.devices_bound() }
+        if pc == 1u8 {
+            let state = bk.devices_state(reply)
+            if state == 17i32 { return bk.finish(state) }
+            if state == 0x2111i32 {
+                return bk.finish((state & 255i32) + (state >> 8i32))
+            }
+        }
+    }
+    if entry == 0xe1u8 {
+        if pc == 0u8 && reply == 0u64 { return bk.devices_detach_monitor() }
+        if pc == 1u8 && bk.devices_detached(reply) { return bk.finish(0i32) }
+    }
+    0u64
+}
+
+@c_fn("bk_devices_step_v1", signal_safe: true)
+pub fn bk_devices_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.devices_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.channel(event) == 0u8 { return standalone(bk.entry(event), bk.pc(event), reply) }
+    if bk.channel(event) == 1u8 { return monitored(bk.entry(event), bk.pc(event), reply) }
+    0u64
+}

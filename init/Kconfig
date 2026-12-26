@@ -2277,6 +2277,22 @@ config BLOOD_REG_OFFSETS
 
 	  If unsure, say N.
 
+config BLOOD_SYNC
+	bool "Blood bounded synchronization service"
+	depends on BLOOD=y && X86_64
+	help
+	  Allow trusted sleepable callbacks to grant scoped synchronization
+	  operations to a scalar Blood policy.
+
+config BLOOD_SOFTWARE_DEVICES
+	bool "Blood software device ownership"
+	depends on BLOOD=y && X86_64
+	select AUXILIARY_BUS
+	help
+	  Register two private auxiliary drivers for simulated sources and
+	  dependent monitors. Allow built-in Blood policies to create and
+	  release these devices under a faux parent.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

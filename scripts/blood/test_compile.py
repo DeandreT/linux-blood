@@ -69,6 +69,32 @@ class CheckTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_asm(f"  0: {op}\n  4: retq\n")
 
+    def test_overflow_move(self):
+        check_asm("      5a:      \tcmovoq\t%rcx, %rax\n      5e:      \tretq\n")
+        for reg in ("%rax", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "%r11"):
+            check_asm(f"  0: cmovoq {reg}, %rax\n  4: retq\n")
+            check_asm(f"  0: cmovoq %rcx, {reg}\n  4: retq\n")
+
+        for operand in ("(%rcx)", "8(%rcx)", "(%rax,%rdi,8)", "%fs:0", "0x10(%rip)",
+                        "*%rax", "$1", "%rsp", "%rbp", "%rip", "%rbx", "%r12", "%r15",
+                        "%eax", "%ax", "%al", "%ah", "%r8d", "%r9w", "%r10b", "%spl",
+                        "%r0", "%r08", "%r16", "%raxq", "%xmm0", "%mm1", "%cr0", "%k1"):
+            for args in (f"{operand}, %rax", f"%rcx, {operand}"):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    check_asm(f"  0: cmovoq {args}\n  4: retq\n")
+        for args in ("", "%rcx", "%rcx %rax", "%rcx,, %rax", "%rcx, %rax, %rdx",
+                     "%rcx, %rax # alias", "%rcx, %rax(%rsp)", "%rcx, %rax; retq"):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                check_asm(f"  0: cmovoq {args}\n  4: retq\n")
+        for op in ("cmovo %rcx, %rax", "cmovnoq %rcx, %rax", "cmovol %ecx, %eax",
+                   "cmovow %cx, %ax", "cmovob %cl, %al", "cmovpq %rcx, %rax",
+                   "seto %al", "setno %al", "fcmovb %st(1), %st"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(f"  0: {op}\n  4: retq\n")
+        for op in ("ud2", "jo 0x0", "jno 0x5", "callq *%rcx", "movq (%rax), %rcx"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(f"  0: cmovoq %rcx, %rax\n  4: {op}\n  6: retq\n")
+
     def test_relocations(self):
         text = "Relocations [\n Section (4) .rela.stack_sizes {\n 0x0 R_X86_64_64 .text 0x0\n }\n]\n"
         check_relocations("Relocations [\n]\n")
