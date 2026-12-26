@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SAMPLE_BLOOD_SERDEV_KUNIT_TEST
+	bool "Blood serdev policies on a virtual controller"
+	depends on BLOOD && KUNIT=y && SERIAL_DEV_BUS=y && OF && SYSFS
+	help
+	  Bind two Blood policies to a synthetic serial endpoint in KUnit.
+	  Use detached firmware nodes only; no UART or TTY port is needed.

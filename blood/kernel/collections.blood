@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn collection_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0x93u8 && entry(event) == 0x93u8 &&
+        flags(event) == 0u8
+}
+
+fn collection_op(kind: u8, command: u16, key: u8, value: u8, resume: u8) -> u64 {
+    request(kind, 19u8, resume, command, (key.to_u32() << 16u32) | value.to_u32())
+}
+
+pub fn bitmap_reserve(id: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 1u16, id, 0u8, resume)
+}
+pub fn bitmap_acquire(start: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 7u16, start, 0u8, resume)
+}
+pub fn bitmap_acquired(event: u64, reply: u64) -> bool {
+    saved(event) == 7u16 && (reply >> 8u64) == 0xf0130000000000u64
+}
+pub fn bitmap_used(id: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 3u16, id, 0u8, resume)
+}
+pub fn bitmap_release(id: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 4u16, id, 0u8, resume)
+}
+pub fn bitmap_resize(size: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 8u16, size, 0u8, resume)
+}
+pub fn bitmap_scan(start: u8, resume: u8) -> u64 {
+    collection_op(0xf0u8, 5u16, start, 0u8, resume)
+}
+pub fn bitmap_next(resume: u8) -> u64 {
+    collection_op(0xf0u8, 6u16, 0u8, 0u8, resume)
+}
+pub fn bitmap_count(resume: u8) -> u64 {
+    collection_op(0xf0u8, 12u16, 0u8, 0u8, resume)
+}
+
+pub fn list_push(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf1u8, 1u16, key, value, resume)
+}
+pub fn list_stage(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf1u8, 9u16, key, value, resume)
+}
+pub fn list_splice(resume: u8) -> u64 {
+    collection_op(0xf1u8, 10u16, 0u8, 0u8, resume)
+}
+pub fn list_first(resume: u8) -> u64 {
+    collection_op(0xf1u8, 5u16, 0u8, 0u8, resume)
+}
+pub fn list_next(resume: u8) -> u64 {
+    collection_op(0xf1u8, 6u16, 0u8, 0u8, resume)
+}
+pub fn list_unlink(resume: u8) -> u64 {
+    collection_op(0xf1u8, 11u16, 0u8, 0u8, resume)
+}
+pub fn list_get(key: u8, resume: u8) -> u64 {
+    collection_op(0xf1u8, 3u16, key, 0u8, resume)
+}
+pub fn list_erase(key: u8, resume: u8) -> u64 {
+    collection_op(0xf1u8, 4u16, key, 0u8, resume)
+}
+pub fn list_count(resume: u8) -> u64 {
+    collection_op(0xf1u8, 12u16, 0u8, 0u8, resume)
+}
+
+pub fn rb_insert(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf2u8, 1u16, key, value, resume)
+}
+pub fn rb_replace(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf2u8, 2u16, key, value, resume)
+}
+pub fn rb_get(key: u8, resume: u8) -> u64 {
+    collection_op(0xf2u8, 3u16, key, 0u8, resume)
+}
+pub fn rb_erase(key: u8, resume: u8) -> u64 {
+    collection_op(0xf2u8, 4u16, key, 0u8, resume)
+}
+pub fn rb_lower_bound(key: u8, resume: u8) -> u64 {
+    collection_op(0xf2u8, 5u16, key, 0u8, resume)
+}
+pub fn rb_next(resume: u8) -> u64 {
+    collection_op(0xf2u8, 6u16, 0u8, 0u8, resume)
+}
+pub fn rb_count(resume: u8) -> u64 {
+    collection_op(0xf2u8, 12u16, 0u8, 0u8, resume)
+}
+
+pub fn maple_insert_range(first: u8, last: u8, value: u8, resume: u8) -> u64 {
+    request(0xf3u8, 19u8, resume, 1u16,
+        (first.to_u32() << 16u32) | (last.to_u32() << 8u32) | value.to_u32())
+}
+pub fn maple_get(index: u8, resume: u8) -> u64 {
+    collection_op(0xf3u8, 3u16, index, 0u8, resume)
+}
+pub fn maple_erase(index: u8, resume: u8) -> u64 {
+    collection_op(0xf3u8, 4u16, index, 0u8, resume)
+}
+pub fn maple_seek(index: u8, resume: u8) -> u64 {
+    collection_op(0xf3u8, 5u16, index, 0u8, resume)
+}
+pub fn maple_next(resume: u8) -> u64 {
+    collection_op(0xf3u8, 6u16, 0u8, 0u8, resume)
+}
+pub fn maple_count(resume: u8) -> u64 {
+    collection_op(0xf3u8, 12u16, 0u8, 0u8, resume)
+}
+
+pub fn xa_insert(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 1u16, key, value, resume)
+}
+pub fn xa_replace(key: u8, value: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 2u16, key, value, resume)
+}
+pub fn xa_get(key: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 3u16, key, 0u8, resume)
+}
+pub fn xa_erase(key: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 4u16, key, 0u8, resume)
+}
+pub fn xa_seek(key: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 5u16, key, 0u8, resume)
+}
+pub fn xa_next(resume: u8) -> u64 {
+    collection_op(0xf4u8, 6u16, 0u8, 0u8, resume)
+}
+pub fn xa_count(resume: u8) -> u64 {
+    collection_op(0xf4u8, 12u16, 0u8, 0u8, resume)
+}
+
+fn collection_reply(reply: u64) -> bool {
+    let kind = previous_op(reply)
+    kind >= 0xf0u8 && kind <= 0xf4u8 && previous_role(reply) == 19u8 &&
+        (reply >> 32u64).to_u16() == 0u16
+}
+
+pub fn collection_end(reply: u64) -> bool {
+    collection_reply(reply) && result(reply) == 16777216i32
+}
+
+pub fn collection_key(reply: u64) -> i32 {
+    if !collection_reply(reply) || previous_op(reply) == 0xf0u8 ||
+        result(reply) < 0i32 || result(reply) > 16777215i32 { return -71i32 }
+    (reply >> 16u64).to_u8().to_i32()
+}
+
+pub fn maple_last(reply: u64) -> i32 {
+    if previous_op(reply) != 0xf3u8 || collection_key(reply) < 0i32 { return -71i32 }
+    (reply >> 8u64).to_u8().to_i32()
+}
+
+// For bitmap IDs, counts, and the value byte of a returned record.
+pub fn collection_value(reply: u64) -> i32 {
+    if !collection_reply(reply) || result(reply) < 0i32 ||
+        result(reply) > 16777215i32 { return -71i32 }
+    reply.to_u8().to_i32()
+}

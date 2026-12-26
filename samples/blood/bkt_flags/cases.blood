@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bkt_flags
+
+pub fn field(raw: u16) -> i32 {
+    ((raw >> 4u16) & 7u16).to_i32()
+}
+
+pub fn test_mask_noise(input: u16) -> u64 {
+    assert_eq(field(input), 5i32)
+}
+
+pub fn test_field_clear(input: u16) -> u64 {
+    assert_eq(field(input), 0i32)
+}

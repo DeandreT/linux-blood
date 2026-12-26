@@ -165,18 +165,29 @@ def check_asm(asm):
     rows = re.findall(r"^\s*([0-9a-f]+):\s+(\S+)([^\n]*)", asm, re.M)
     addresses = {int(addr, 16) for addr, _, _ in rows}
     cc = r"(?:a|ae|b|be|g|ge|l|le|e|ne|z|nz|s|ns)"
-    for addr, insn, args in rows:
+    reg64 = r"%r(?:ax|cx|dx|si|di|8|9|10|11)"
+    for i, (addr, insn, args) in enumerate(rows):
+        if insn == "btq":
+            # BT imm8,r64 reads one bit into CF. Reject wrapped indices and
+            # require the five-byte instruction's immediate carry consumer.
+            bit = re.fullmatch(rf"[ \t]*\$(0x[0-9a-f]{{1,2}}|[0-9]{{1,2}}),[ \t]*{reg64}[ \t]*", args)
+            require(bit and int(bit[1], 16 if bit[1].startswith("0x") else 10) < 64,
+                    f"unsafe bit test at {addr}: {args}")
+            require(i + 1 < len(rows) and rows[i + 1][1] == "jb" and
+                    int(rows[i + 1][0], 16) == int(addr, 16) + 5,
+                    f"missing carry branch after {addr}")
+            continue
         if insn == "cmovoq":
             # Only a 64-bit select between caller-saved GPRs. Check the
             # complete operand field before stripping any annotations.
-            reg64 = r"%r(?:ax|cx|dx|si|di|8|9|10|11)"
             require(re.fullmatch(rf"[ \t]*{reg64},[ \t]*{reg64}[ \t]*", args),
                     f"unsafe overflow move at {addr}: {args}")
             continue
-        args = args.split("#", 1)[0].strip()
+        carry = i > 0 and rows[i - 1][1] == "btq"
+        args = args.strip() if carry else args.split("#", 1)[0].strip()
         if re.fullmatch("j" + cc + "|jmp|jo|jno", insn):
-            if insn in ("jo", "jno"):
-                # Overflow jumps must stay within this function.
+            if carry or insn in ("jo", "jno"):
+                # Carry and overflow jumps must stay within this function.
                 target = re.fullmatch(r"0x([0-9a-f]+)(?: <(\w+)\+0x([0-9a-f]+)>)?", args)
                 if target and target[2]:
                     require(re.search(rf"^0+ <{target[2]}>:$", asm, re.M) and

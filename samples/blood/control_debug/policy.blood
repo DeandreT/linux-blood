@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_debug
+
+@c_fn("bk_debug_step_v1", signal_safe: true)
+pub fn bk_debug_step_v1(event: u64, reply: u64) -> u64 {
+    let ch = bk.channel(event)
+    if !bk.control_valid(event, reply) || ch > 5u8 { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if ch == 0u8 { return bk.control_debug_open() }
+        if ch == 1u8 { return bk.control_text_read() }
+        if ch == 2u8 { return bk.control_text_input() }
+        if ch == 3u8 { return bk.control_binary_read() }
+        if ch == 4u8 { return bk.control_binary_input() }
+        return bk.control_summary()
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let value = bk.result(reply)
+    if ch == 0u8 {
+        if value == 0i32 { return bk.finish(0i32) }
+        if value == 1i32 { return bk.finish(7i32) }
+        return bk.fail_errno(22u16)
+    }
+    if value > 4095i32 { return bk.fail_errno(34u16) }
+    bk.finish(value)
+}

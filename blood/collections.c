@@ -1,0 +1,632 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Small, fallible transactions over private kernel collections. */
+#include <linux/bitmap.h>
+#include <linux/blood/collections.h>
+#include <linux/completion.h>
+#include <linux/jiffies.h>
+#include <linux/limits.h>
+#include <linux/list.h>
+#include <linux/maple_tree.h>
+#include <linux/mutex.h>
+#include <linux/rbtree.h>
+#include <linux/slab.h>
+#include <linux/xarray.h>
+
+#define BK_MAX_RECORDS	32
+
+struct bk_record {
+	/* Separate ownership link: never used for list iteration or splicing. */
+	struct list_head owned;
+	union {
+		struct list_head link;
+		struct rb_node node;
+	};
+	u8 first, last, value;
+};
+
+/* Roots and nodes never move. Commit swaps one pointer, not embedded locks. */
+struct bk_store {
+	struct list_head records;
+	unsigned int count;
+	union {
+		struct {
+			unsigned long *bits;
+			unsigned int size;
+		};
+		struct {
+			struct list_head main;
+			struct list_head pending;
+		};
+		struct rb_root rb;
+		struct maple_tree mt;
+		struct xarray xa;
+	};
+};
+
+struct bk_collection {
+	struct mutex lock;
+	enum bk_collection_kind kind;
+	unsigned int limit;
+	struct bk_store *committed;
+	struct bk_store *active;
+	struct bk_record *cursor;
+	unsigned int bit;
+	bool positioned;
+	bool finished;
+	bool closing;
+	u32 rights;
+	struct bk_call expected;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+	int fail_after;
+	unsigned int allocated;
+	struct completion revoked;
+#endif
+};
+
+/* Fault injection covers owned node and bitmap allocations only. */
+static bool bk_fail_alloc(struct bk_collection *owner)
+{
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+	if (owner->fail_after >= 0)
+		return owner->fail_after-- == 0;
+#endif
+	return false;
+}
+
+static void bk_account(struct bk_collection *owner, int delta)
+{
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+	owner->allocated += delta;
+#endif
+}
+
+static struct bk_store *bk_store_create(struct bk_collection *owner, unsigned int size)
+{
+	struct bk_store *s = kzalloc_obj(*s);
+
+	if (!s)
+		return NULL;
+	INIT_LIST_HEAD(&s->records);
+	switch (owner->kind) {
+	case BK_BITMAP:
+		if (!bk_fail_alloc(owner))
+			s->bits = bitmap_zalloc(size, GFP_KERNEL);
+		if (!s->bits) {
+			kfree(s);
+			return NULL;
+		}
+		bk_account(owner, 1);
+		s->size = size;
+		break;
+	case BK_LIST:
+		INIT_LIST_HEAD(&s->main);
+		INIT_LIST_HEAD(&s->pending);
+		break;
+	case BK_RBTREE:
+		s->rb = RB_ROOT;
+		break;
+	case BK_MAPLE:
+		mt_init(&s->mt);
+		break;
+	case BK_XARRAY:
+		xa_init(&s->xa);
+		break;
+	}
+	return s;
+}
+
+static void bk_free_record(struct bk_collection *owner, struct bk_record *r)
+{
+	list_del(&r->owned);
+	bk_account(owner, -1);
+	kfree(r);
+}
+
+static void bk_store_free(struct bk_collection *owner, struct bk_store *s)
+{
+	struct bk_record *r, *next;
+
+	if (!s)
+		return;
+	switch (owner->kind) {
+	case BK_BITMAP:
+		bitmap_free(s->bits);
+		bk_account(owner, -1);
+		break;
+	case BK_MAPLE:
+		mtree_destroy(&s->mt);
+		break;
+	case BK_XARRAY:
+		xa_destroy(&s->xa);
+		break;
+	default:
+		break;
+	}
+	/* No remaining readers. Drop each owned record once, including pending. */
+	list_for_each_entry_safe(r, next, &s->records, owned)
+		bk_free_record(owner, r);
+	kfree(s);
+}
+
+static int bk_pack(const struct bk_record *r)
+{
+	return r->first << 16 | r->last << 8 | r->value;
+}
+
+static int bk_rb_compare(struct rb_node *left, const struct rb_node *right)
+{
+	return rb_entry(left, struct bk_record, node)->first -
+	       rb_entry(right, struct bk_record, node)->first;
+}
+
+static struct bk_record *bk_lower_bound(struct rb_root *root, u8 first)
+{
+	struct rb_node *node = root->rb_node;
+	struct bk_record *best = NULL;
+
+	while (node) {
+		struct bk_record *r = rb_entry(node, struct bk_record, node);
+
+		if (r->first < first) {
+			node = node->rb_right;
+		} else {
+			best = r;
+			node = node->rb_left;
+		}
+	}
+	return best;
+}
+
+static struct bk_record *bk_list_lookup(struct list_head *head, u8 key)
+{
+	struct bk_record *r;
+
+	list_for_each_entry(r, head, link)
+		if (r->first == key)
+			return r;
+	return NULL;
+}
+
+static struct bk_record *bk_lookup(struct bk_collection *owner, struct bk_store *s, u8 key)
+{
+	struct bk_record *r;
+
+	switch (owner->kind) {
+	case BK_LIST:
+		return bk_list_lookup(&s->main, key);
+	case BK_RBTREE:
+		r = bk_lower_bound(&s->rb, key);
+		return r && r->first == key ? r : NULL;
+	case BK_MAPLE:
+		return mtree_load(&s->mt, key);
+	case BK_XARRAY:
+		return xa_load(&s->xa, key);
+	default:
+		return NULL;
+	}
+}
+
+/* The candidate belongs to this call until the backing index accepts it. */
+static int bk_store_record(struct bk_collection *owner, struct bk_store *s,
+			   u8 first, u8 last, u8 value, unsigned int cmd)
+{
+	struct bk_record *old = NULL, *r;
+	int ret = 0;
+
+	if (cmd == BK_REPLACE) {
+		old = bk_lookup(owner, s, first);
+		if (!old)
+			return -ENOENT;
+	} else if (s->count >= owner->limit) {
+		return -ENOSPC;
+	}
+	if (bk_fail_alloc(owner))
+		return -ENOMEM;
+	r = kzalloc_obj(*r);
+	if (!r)
+		return -ENOMEM;
+	bk_account(owner, 1);
+	r->first = first;
+	r->last = last;
+	r->value = value;
+	switch (owner->kind) {
+	case BK_LIST:
+		if (bk_list_lookup(&s->main, first) || bk_list_lookup(&s->pending, first))
+			ret = -EEXIST;
+		else
+			list_add_tail(&r->link, cmd == BK_STAGE ? &s->pending : &s->main);
+		break;
+	case BK_RBTREE:
+		if (old)
+			rb_replace_node(&old->node, &r->node, &s->rb);
+		else if (rb_find_add(&r->node, &s->rb, bk_rb_compare))
+			ret = -EEXIST;
+		break;
+	case BK_MAPLE:
+		ret = mtree_insert_range(&s->mt, first, last, r, GFP_KERNEL);
+		break;
+	case BK_XARRAY:
+		if (old)
+			ret = xa_err(xa_store(&s->xa, first, r, GFP_KERNEL));
+		else
+			ret = xa_insert(&s->xa, first, r, GFP_KERNEL);
+		break;
+	default:
+		ret = -EPROTO;
+	}
+	if (ret) {
+		bk_account(owner, -1);
+		kfree(r);
+		return ret == -EBUSY ? -EEXIST : ret;
+	}
+	list_add_tail(&r->owned, &s->records);
+	if (old) {
+		ret = bk_pack(old);
+		bk_free_record(owner, old);
+	} else {
+		s->count++;
+	}
+	return ret;
+}
+
+static int bk_erase(struct bk_collection *owner, struct bk_record *r)
+{
+	struct bk_store *s = owner->active;
+	int ret;
+
+	if (!r)
+		return -ENOENT;
+	switch (owner->kind) {
+	case BK_LIST:
+		list_del_init(&r->link);
+		break;
+	case BK_RBTREE:
+		rb_erase(&r->node, &s->rb);
+		break;
+	case BK_MAPLE:
+		/* mtree_erase uses __GFP_NOFAIL. Clear the exact range fallibly. */
+		ret = mtree_store_range(&s->mt, r->first, r->last, NULL, GFP_KERNEL);
+		if (ret)
+			return ret;
+		break;
+	case BK_XARRAY:
+		xa_erase(&s->xa, r->first);
+		break;
+	default:
+		return -EPROTO;
+	}
+	ret = bk_pack(r);
+	bk_free_record(owner, r);
+	s->count--;
+	return ret;
+}
+
+static struct bk_store *bk_copy(struct bk_collection *owner)
+{
+	struct bk_store *src = owner->committed, *dst;
+	struct bk_record *r;
+	int ret;
+
+	dst = bk_store_create(owner, owner->kind == BK_BITMAP ? src->size : 0);
+	if (!dst)
+		return ERR_PTR(-ENOMEM);
+	if (owner->kind == BK_BITMAP) {
+		bitmap_copy(dst->bits, src->bits, src->size);
+		dst->count = src->count;
+	} else if (owner->kind == BK_LIST) {
+		/* Main order can differ from allocation order after a splice. */
+		list_for_each_entry(r, &src->main, link) {
+			ret = bk_store_record(owner, dst, r->first, r->last, r->value, BK_INSERT);
+			if (ret < 0)
+				goto fail;
+		}
+	} else {
+		list_for_each_entry(r, &src->records, owned) {
+			ret = bk_store_record(owner, dst, r->first, r->last, r->value, BK_INSERT);
+			if (ret < 0)
+				goto fail;
+		}
+	}
+	return dst;
+fail:
+	bk_store_free(owner, dst);
+	return ERR_PTR(ret);
+}
+
+static int bk_bitmap_op(struct bk_collection *owner, unsigned int cmd, unsigned int key)
+{
+	struct bk_store *s = owner->active;
+	unsigned long *bits;
+
+	if (cmd == BK_RESIZE) {
+		if (!key || key > owner->limit)
+			return -ERANGE;
+		if (key < s->size && find_next_bit(s->bits, s->size, key) < s->size)
+			return -EBUSY;
+		if (bk_fail_alloc(owner))
+			return -ENOMEM;
+		bits = bitmap_zalloc(key, GFP_KERNEL);
+		if (!bits)
+			return -ENOMEM;
+		bitmap_copy_clear_tail(bits, s->bits, min(s->size, key));
+		bitmap_free(s->bits);
+		s->bits = bits;
+		s->size = key;
+		return 0;
+	}
+	if (key >= s->size)
+		return -ERANGE;
+	switch (cmd) {
+	case BK_ACQUIRE:
+		key = find_next_zero_bit(s->bits, s->size, key);
+		if (key == s->size)
+			return -ENOSPC;
+		fallthrough;
+	case BK_INSERT:
+		if (test_and_set_bit(key, s->bits))
+			return -EEXIST;
+		s->count++;
+		return key;
+	case BK_LOOKUP:
+		return test_bit(key, s->bits);
+	case BK_ERASE:
+		if (!test_and_clear_bit(key, s->bits))
+			return -ENOENT;
+		s->count--;
+		return key;
+	default:
+		return -EPROTO;
+	}
+}
+
+static int bk_position(struct bk_collection *owner, bool next, unsigned long key)
+{
+	struct bk_store *s = owner->active;
+	struct bk_record *r = owner->cursor;
+	struct rb_node *node;
+
+	if (next && !owner->positioned)
+		return -ESTALE;
+	switch (owner->kind) {
+	case BK_BITMAP:
+		if (next)
+			key = owner->bit + 1;
+		owner->bit = find_next_bit(s->bits, s->size, key);
+		owner->positioned = owner->bit < s->size;
+		return owner->positioned ? owner->bit : BK_COLLECTION_END;
+	case BK_LIST:
+		if (key)
+			return -EPROTO;
+		if (!next)
+			r = list_first_entry_or_null(&s->main, struct bk_record, link);
+		else
+			r = list_is_last(&r->link, &s->main) ? NULL : list_next_entry(r, link);
+		break;
+	case BK_RBTREE:
+		if (next) {
+			node = rb_next(&r->node);
+			r = rb_entry_safe(node, struct bk_record, node);
+		} else {
+			r = bk_lower_bound(&s->rb, key);
+		}
+		break;
+	case BK_MAPLE:
+		if (next)
+			key = r->last + 1;
+		r = key <= U8_MAX ? mt_find(&s->mt, &key, U8_MAX) : NULL;
+		break;
+	case BK_XARRAY:
+		if (next)
+			key = r->first + 1;
+		r = key <= U8_MAX ? xa_find(&s->xa, &key, U8_MAX, XA_PRESENT) : NULL;
+		break;
+	default:
+		return -EPROTO;
+	}
+	owner->cursor = r;
+	owner->positioned = !!r;
+	return r ? bk_pack(r) : BK_COLLECTION_END;
+}
+
+static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
+{
+	struct bk_store *s = owner->active;
+	struct bk_record *r;
+	u8 first = arg >> 16, last = arg >> 8, value = arg;
+
+	if (cmd == BK_COUNT)
+		return arg ? -EPROTO : (int)s->count;
+	if (cmd == BK_NEXT)
+		return arg ? -EPROTO : bk_position(owner, true, 0);
+	if (cmd == BK_SEEK)
+		return last || value ? -EPROTO : bk_position(owner, false, first);
+	if (owner->kind == BK_BITMAP)
+		return last || value ? -EPROTO : bk_bitmap_op(owner, cmd, first);
+
+	switch (cmd) {
+	case BK_INSERT:
+	case BK_REPLACE:
+	case BK_STAGE:
+		if (cmd == BK_STAGE && owner->kind != BK_LIST)
+			return -EPROTO;
+		if (cmd == BK_REPLACE && owner->kind != BK_RBTREE && owner->kind != BK_XARRAY)
+			return -EPROTO;
+		if (owner->kind == BK_MAPLE) {
+			if (last < first)
+				return -ERANGE;
+		} else {
+			if (last)
+				return -EPROTO;
+			last = first;
+		}
+		return bk_store_record(owner, s, first, last, value, cmd);
+	case BK_LOOKUP:
+	case BK_ERASE:
+		if (last || value)
+			return -EPROTO;
+		r = bk_lookup(owner, s, first);
+		if (!r)
+			return -ENOENT;
+		return cmd == BK_ERASE ? bk_erase(owner, r) : bk_pack(r);
+	case BK_SPLICE:
+		if (arg || owner->kind != BK_LIST)
+			return -EPROTO;
+		if (list_empty(&s->pending))
+			return -ENOENT;
+		list_splice_tail_init(&s->pending, &s->main);
+		return 0;
+	case BK_UNLINK:
+		if (arg || owner->kind != BK_LIST)
+			return -EPROTO;
+		return owner->positioned ? bk_erase(owner, owner->cursor) : -ESTALE;
+	default:
+		return -EPROTO;
+	}
+}
+
+struct bk_collection *bk_collection_create(enum bk_collection_kind kind, unsigned int limit)
+{
+	struct bk_collection *owner;
+
+	if (kind < BK_BITMAP || kind > BK_XARRAY || !limit ||
+	    limit > (kind == BK_BITMAP ? U8_MAX : BK_MAX_RECORDS))
+		return ERR_PTR(-EINVAL);
+	owner = kzalloc_obj(*owner);
+	if (!owner)
+		return ERR_PTR(-ENOMEM);
+	mutex_init(&owner->lock);
+	owner->kind = kind;
+	owner->limit = limit;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+	owner->fail_after = -1;
+	init_completion(&owner->revoked);
+#endif
+	owner->committed = bk_store_create(owner, limit);
+	if (!owner->committed) {
+		mutex_destroy(&owner->lock);
+		kfree(owner);
+		return ERR_PTR(-ENOMEM);
+	}
+	return owner;
+}
+
+void bk_collection_close(struct bk_collection *owner)
+{
+	WRITE_ONCE(owner->closing, true);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+	complete_all(&owner->revoked);
+#endif
+	guard(mutex)(&owner->lock);
+	bk_store_free(owner, owner->committed);
+	owner->committed = NULL;
+}
+
+void bk_collection_destroy(struct bk_collection *owner)
+{
+	bk_collection_close(owner);
+	mutex_destroy(&owner->lock);
+	kfree(owner);
+}
+
+int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock)
+{
+	struct bk_store *s;
+
+	if (!rights || (rights & ~BK_COLLECTION_ALL))
+		return -EINVAL;
+	if (READ_ONCE(owner->closing))
+		return -ENODEV;
+	if (trylock) {
+		if (!mutex_trylock(&owner->lock))
+			return -EBUSY;
+	} else {
+		mutex_lock(&owner->lock);
+	}
+	if (READ_ONCE(owner->closing) || !owner->committed) {
+		mutex_unlock(&owner->lock);
+		return -ENODEV;
+	}
+	s = rights & ~BK_COLLECTION_READ ? bk_copy(owner) : owner->committed;
+	if (IS_ERR(s)) {
+		mutex_unlock(&owner->lock);
+		return PTR_ERR(s);
+	}
+	owner->active = s;
+	owner->rights = rights;
+	owner->finished = false;
+	owner->expected = (struct bk_call) {
+		.entry = BK_COLLECTION_ENTRY, .bus = BK_COLLECTION_BUS, .channel = channel,
+	};
+	return 0;
+}
+
+int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *call,
+			   const struct bk_request *req)
+{
+	struct bk_call *expected = &owner->expected;
+	unsigned int cmd = req->saved;
+	int ret;
+
+	lockdep_assert_held(&owner->lock);
+	if (!owner->active || owner->finished || call->entry != expected->entry ||
+	    call->bus != expected->bus || call->channel != expected->channel ||
+	    call->pc != expected->pc || call->saved != expected->saved ||
+	    call->reply != expected->reply)
+		return -EPROTO;
+	if (req->op == BK_OP_FINISH) {
+		if (!call->pc || !bk_match(req, BK_OP_FINISH, 0, 0, (u16)req->arg))
+			return -EPROTO;
+		if (owner->kind == BK_LIST && !list_empty(&owner->active->pending))
+			return -EPROTO;
+		owner->finished = true;
+		return 0;
+	}
+	if (req->op != owner->kind || req->role != BK_COLLECTION_ROLE ||
+	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
+	    cmd < BK_INSERT || cmd > BK_COUNT || req->arg > 0xffffff)
+		return -EPROTO;
+	if (!(owner->rights & BIT(cmd)))
+		return -EACCES;
+	ret = bk_execute(owner, cmd, req->arg);
+	if (!(BK_COLLECTION_READ & BIT(cmd))) {
+		owner->cursor = NULL;
+		owner->positioned = false;
+	}
+	if (ret >= 0)
+		bk_resume(expected, req, ret);
+	return ret;
+}
+
+void bk_collection_end(struct bk_collection *owner, int status)
+{
+	lockdep_assert_held(&owner->lock);
+	owner->cursor = NULL;
+	owner->positioned = false;
+	if (owner->active != owner->committed) {
+		if (!status && owner->finished)
+			swap(owner->committed, owner->active);
+		bk_store_free(owner, owner->active);
+	}
+	owner->active = NULL;
+	owner->rights = 0;
+	mutex_unlock(&owner->lock);
+}
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+bool bk_collection_wait_revoked(struct bk_collection *owner)
+{
+	return wait_for_completion_timeout(&owner->revoked, 2 * HZ) != 0;
+}
+
+void bk_collection_fail_after(struct bk_collection *owner, int successes)
+{
+	guard(mutex)(&owner->lock);
+	owner->fail_after = successes;
+}
+
+unsigned int bk_collection_allocated(struct bk_collection *owner)
+{
+	guard(mutex)(&owner->lock);
+	return owner->allocated;
+}
+#endif

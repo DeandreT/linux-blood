@@ -3,3 +3,5 @@
 obj-$(CONFIG_BLOOD_REG_OFFSETS) += resources.o
 obj-$(CONFIG_BLOOD_SYNC) += sync.o
 obj-$(CONFIG_BLOOD_SOFTWARE_DEVICES) += blood_devices.o
+obj-$(CONFIG_BLOOD_TIMING) += timing.o
+obj-$(CONFIG_BLOOD_COLLECTIONS) += collections.o

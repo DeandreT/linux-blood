@@ -1,0 +1,364 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _LINUX_BLOOD_FILES_H
+#define _LINUX_BLOOD_FILES_H
+
+#include <linux/blood/abi.h>
+#include <linux/compat.h>
+#include <linux/fs.h>
+#include <linux/ioctl.h>
+#include <linux/kref.h>
+#include <linux/miscdevice.h>
+#include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/slab.h>
+#include <linux/uaccess.h>
+#include <linux/uio.h>
+
+#define BK_FILE_BUS	0x91
+#define BK_FILE_ENTRY	0x91
+#define BK_ROLE_FILE	17
+#define BK_FILE_BASE	0xf0
+#define BK_FILE_MAX	128
+
+/* Private fixture commands. Fixed-width payloads also fit the compat ABI. */
+#define BK_FILE_HELLO	_IO('B', 0x20)
+#define BK_FILE_GET	_IOR('B', 0x21, __u32)
+#define BK_FILE_SET	_IOW('B', 0x22, __u32)
+
+enum bk_file_action {
+	BK_FILE_REGISTER,
+	BK_FILE_OPEN,
+	BK_FILE_READ,
+	BK_FILE_WRITE,
+	BK_FILE_GET_VALUE,
+	BK_FILE_SET_VALUE,
+	BK_FILE_GREET,
+};
+
+struct bk_file_grant {
+	enum bk_file_action action;
+	u16 arg;
+};
+
+struct bk_misc {
+	struct miscdevice misc;
+	struct kref refs;
+	bool revoked;
+};
+
+struct bk_file {
+	struct bk_misc *device;
+	struct mutex lock;
+	u32 value;
+	size_t length;
+	u8 bytes[BK_FILE_MAX];
+};
+
+static inline int bk_file_dispatch(struct bk_file_grant *grant, const struct bk_call *call,
+				   const struct bk_request *req)
+{
+	if (call->bus != BK_FILE_BUS || call->entry != BK_FILE_ENTRY ||
+	    call->channel != grant->action || call->saved)
+		return -EPROTO;
+	if (call->pc == 1)
+		return req->op == BK_OP_FINISH && !req->arg ? 0 : -EPROTO;
+	if (call->pc || call->reply ||
+	    !bk_match(req, BK_FILE_BASE + grant->action, BK_ROLE_FILE, 1, req->arg))
+		return -EPROTO;
+	switch (grant->action) {
+	case BK_FILE_OPEN:
+		if (req->arg > U16_MAX)
+			return -ERANGE;
+		break;
+	case BK_FILE_READ:
+	case BK_FILE_WRITE:
+		if (!req->arg || req->arg > BK_FILE_MAX)
+			return -ERANGE;
+		break;
+	case BK_FILE_REGISTER:
+	case BK_FILE_GET_VALUE:
+	case BK_FILE_SET_VALUE:
+	case BK_FILE_GREET:
+		if (req->arg)
+			return -EPROTO;
+		break;
+	default:
+		return -EPROTO;
+	}
+	grant->arg = req->arg;
+	return 0;
+}
+
+static inline void bk_misc_free(struct kref *ref)
+{
+	struct bk_misc *dev = container_of(ref, struct bk_misc, refs);
+
+	kfree(dev->misc.name);
+	kfree(dev);
+}
+
+/* The caller owns the registration reference and serializes its removal. */
+static inline struct bk_misc *bk_misc_publish(const char *name,
+					      const struct file_operations *fops)
+{
+	struct bk_misc *dev;
+	int ret;
+
+	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
+	if (!dev)
+		return ERR_PTR(-ENOMEM);
+	kref_init(&dev->refs);
+	dev->misc.name = kstrdup(name, GFP_KERNEL);
+	if (!dev->misc.name) {
+		ret = -ENOMEM;
+		goto fail;
+	}
+	dev->misc.mode = 0600;
+	dev->misc.fops = fops;
+	dev->misc.minor = MISC_DYNAMIC_MINOR;
+	ret = misc_register(&dev->misc);
+	if (!ret)
+		return dev;
+fail:
+	kref_put(&dev->refs, bk_misc_free);
+	return ERR_PTR(ret);
+}
+
+/* An admitted operation can finish using its file reference after revoke. */
+static inline void bk_misc_unregister(struct bk_misc **slot)
+{
+	struct bk_misc *dev = *slot;
+
+	if (!dev)
+		return;
+	*slot = NULL;
+	WRITE_ONCE(dev->revoked, true);
+	misc_deregister(&dev->misc);
+	kref_put(&dev->refs, bk_misc_free);
+}
+
+/* misc_open holds misc_mtx until this returns, excluding deregistration. */
+static inline int bk_file_attach(struct inode *inode, struct file *file,
+				 struct miscdevice *misc, u16 initial)
+{
+	struct bk_misc *dev = container_of(misc, struct bk_misc, misc);
+	struct bk_file *state;
+	int ret;
+
+	if (READ_ONCE(dev->revoked))
+		return -ENODEV;
+	if (!(file->f_mode & (FMODE_READ | FMODE_WRITE)))
+		return -EBADF;
+	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return -ENOMEM;
+	ret = nonseekable_open(inode, file);
+	if (ret) {
+		kfree(state);
+		return ret;
+	}
+	file->f_mode |= FMODE_ATOMIC_POS;
+	kref_get(&dev->refs);
+	state->device = dev;
+	state->value = initial;
+	mutex_init(&state->lock);
+	file->private_data = state;
+	return 0;
+}
+
+static inline int bk_file_release(struct inode *inode, struct file *file)
+{
+	struct bk_file *state = file->private_data;
+
+	if (state) {
+		file->private_data = NULL;
+		kref_put(&state->device->refs, bk_misc_free);
+		kfree(state);
+	}
+	return 0;
+}
+
+static inline int bk_file_admit(struct file *file, fmode_t mode)
+{
+	struct bk_file *state = file->private_data;
+
+	if (!state || READ_ONCE(state->device->revoked))
+		return -ENODEV;
+	if (mode && !(file->f_mode & mode))
+		return -EBADF;
+	return 0;
+}
+
+/* A short write replaces the record with exactly the copied prefix. */
+static inline ssize_t bk_file_transfer(struct kiocb *iocb, struct iov_iter *iter,
+				       bool writing, size_t limit, size_t budget)
+{
+	struct bk_file *state = iocb->ki_filp->private_data;
+	u8 scratch[BK_FILE_MAX];
+	loff_t pos = iocb->ki_pos;
+	size_t count, copied;
+
+	if (pos < 0 || !limit || limit > sizeof(scratch))
+		return -EINVAL;
+	if (iov_iter_rw(iter) != (writing ? WRITE : READ))
+		return -EINVAL;
+	count = min(limit, iov_iter_count(iter));
+	if (!count)
+		return 0;
+	if (writing) {
+		copied = copy_from_iter(scratch, min(count, budget), iter);
+		if (!copied)
+			return -EFAULT;
+		guard(mutex)(&state->lock);
+		memcpy(state->bytes, scratch, copied);
+		state->length = copied;
+		iocb->ki_pos = 0;
+		return copied;
+	}
+
+	scoped_guard(mutex, &state->lock) {
+		if (pos >= state->length)
+			return 0;
+		count = min(count, state->length - (size_t)pos);
+		memcpy(scratch, state->bytes + pos, count);
+	}
+	copied = copy_to_iter(scratch, min(count, budget), iter);
+	if (!copied)
+		return -EFAULT;
+	iocb->ki_pos += copied;
+	return copied;
+}
+
+/* Match the complete encoding, including type, direction and size. */
+static inline int bk_file_command(unsigned int cmd)
+{
+	switch (cmd) {
+	case BK_FILE_HELLO:
+		return BK_FILE_GREET;
+	case BK_FILE_GET:
+		return BK_FILE_GET_VALUE;
+	case BK_FILE_SET:
+		return BK_FILE_SET_VALUE;
+	default:
+		return -ENOTTY;
+	}
+}
+
+static inline int bk_file_scalar(struct bk_file *state, int action, u32 *value)
+{
+	guard(mutex)(&state->lock);
+	if (action == BK_FILE_SET_VALUE)
+		state->value = *value;
+	else if (action == BK_FILE_GET_VALUE)
+		*value = state->value;
+	else
+		return -ENOTTY;
+	return 0;
+}
+
+static inline long bk_file_user_ioctl(struct bk_file *state, int action, void __user *arg)
+{
+	u32 value = 0;
+	int ret;
+
+	if (action == BK_FILE_GREET)
+		return 0;
+	if (action == BK_FILE_SET_VALUE && copy_from_user(&value, arg, sizeof(value)))
+		return -EFAULT;
+	ret = bk_file_scalar(state, action, &value);
+	if (!ret && action == BK_FILE_GET_VALUE && copy_to_user(arg, &value, sizeof(value)))
+		return -EFAULT;
+	return ret;
+}
+
+#ifdef CONFIG_COMPAT
+#define BK_FILE_COMPAT .compat_ioctl = compat_ptr_ioctl,
+#else
+#define BK_FILE_COMPAT
+#endif
+
+/* Instantiate direct calls to one policy and a fixed native fops table. */
+#define BK_DEFINE_MISC(tag, policy)							\
+extern u64 policy(u64 event, u64 reply);						\
+BK_DEFINE_RUNNER(tag##_run, policy, bk_file_dispatch, struct bk_file_grant)		\
+static int tag##_grant(enum bk_file_action action, u16 *arg)				\
+{											\
+	struct bk_file_grant grant = { .action = action };				\
+	s32 value;									\
+	int ret;									\
+											\
+	ret = tag##_run(&grant, BK_FILE_ENTRY, BK_FILE_BUS, action, &value);		\
+	if (!ret)									\
+		*arg = grant.arg;							\
+	return ret;									\
+}											\
+static int tag##_open(struct inode *inode, struct file *file)				\
+{											\
+	struct miscdevice *misc = file->private_data;					\
+	u16 initial;									\
+	int ret;									\
+											\
+	file->private_data = NULL;							\
+	if (!misc || misc->fops != file->f_op)						\
+		return -ENODEV;								\
+	ret = tag##_grant(BK_FILE_OPEN, &initial);					\
+	return ret ?: bk_file_attach(inode, file, misc, initial);			\
+}											\
+static ssize_t tag##_io(struct kiocb *iocb, struct iov_iter *iter, bool writing)	\
+{											\
+	u16 limit;									\
+	int ret;									\
+											\
+	if (iocb->ki_flags & IOCB_NOWAIT)						\
+		return -EAGAIN;								\
+	ret = bk_file_admit(iocb->ki_filp, writing ? FMODE_WRITE : FMODE_READ);		\
+	if (ret)									\
+		return ret;								\
+	ret = tag##_grant(writing ? BK_FILE_WRITE : BK_FILE_READ, &limit);		\
+	return ret ?: bk_file_transfer(iocb, iter, writing, limit, SIZE_MAX);		\
+}											\
+static ssize_t tag##_read(struct kiocb *iocb, struct iov_iter *iter)			\
+{											\
+	return tag##_io(iocb, iter, false);						\
+}											\
+static ssize_t tag##_write(struct kiocb *iocb, struct iov_iter *iter)			\
+{											\
+	return tag##_io(iocb, iter, true);						\
+}											\
+static long tag##_ioctl(struct file *file, unsigned int cmd, unsigned long arg)		\
+{											\
+	int action = bk_file_command(cmd);						\
+	fmode_t mode = 0;								\
+	u16 unused;									\
+	int ret;									\
+											\
+	if (action < 0)									\
+		return action;								\
+	if (action == BK_FILE_GET_VALUE)							\
+		mode = FMODE_READ;							\
+	if (action == BK_FILE_SET_VALUE)							\
+		mode = FMODE_WRITE;							\
+	ret = bk_file_admit(file, mode);						\
+	if (ret)									\
+		return ret;								\
+	ret = tag##_grant(action, &unused);						\
+	return ret ?: bk_file_user_ioctl(file->private_data, action, (void __user *)arg);	\
+}											\
+static const struct file_operations tag##_fops = {					\
+	.owner = THIS_MODULE,								\
+	.open = tag##_open,								\
+	.release = bk_file_release,							\
+	.read_iter = tag##_read,							\
+	.write_iter = tag##_write,							\
+	.unlocked_ioctl = tag##_ioctl,							\
+	BK_FILE_COMPAT									\
+};											\
+static struct bk_misc *tag##_register(void)						\
+{											\
+	u16 unused;									\
+	int ret = tag##_grant(BK_FILE_REGISTER, &unused);				\
+											\
+	return ret ? ERR_PTR(ret) : bk_misc_publish(#tag, &tag##_fops);			\
+}
+
+#endif /* _LINUX_BLOOD_FILES_H */

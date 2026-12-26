@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bkt_bias
+
+@overflow(wrap)
+pub fn centered(raw: u16) -> i32 {
+    raw.to_i32() - 10i32
+}
+
+pub fn test_below_zero(input: u16) -> u64 {
+    assert_eq(centered(input), -3i32)
+}
+
+pub fn test_above_zero(input: u16) -> u64 {
+    assert_eq(centered(input), 4i32)
+}

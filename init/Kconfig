@@ -2293,6 +2293,21 @@ config BLOOD_SOFTWARE_DEVICES
 	  dependent monitors. Allow built-in Blood policies to create and
 	  release these devices under a faux parent.
 
+config BLOOD_TIMING
+	bool "Blood bounded timer and work scheduling"
+	depends on BLOOD=y && X86_64 && HIGH_RES_TIMERS
+	help
+	  Allow C owners to grant checked duration, timer and work operations
+	  to scalar Blood policies. Only sleepable callbacks enter Blood.
+
+config BLOOD_COLLECTIONS
+	bool "Blood bounded kernel collections"
+	depends on BLOOD=y && X86_64
+	help
+	  Provide private bitmap, list, red-black tree, Maple Tree and
+	  XArray storage to synchronous, built-in Blood policy callers.
+	  Updates commit only after a successful terminal decision.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

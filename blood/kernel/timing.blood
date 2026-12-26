@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Each mark stays in the current C invocation. Never serialize an instant.
+pub fn time_mark_mono(resume: u8) -> u64 {
+    request(0xf0u8, 21u8, resume, 0u16, 1u32)
+}
+
+pub fn time_mark_boot(resume: u8) -> u64 {
+    request(0xf0u8, 21u8, resume, 0u16, 2u32)
+}
+
+pub fn time_mark_raw(resume: u8) -> u64 {
+    request(0xf0u8, 21u8, resume, 0u16, 3u32)
+}
+
+pub fn time_elapsed_mono_us(resume: u8) -> u64 {
+    request(0xf1u8, 21u8, resume, 0u16, 1u32)
+}
+
+pub fn time_elapsed_boot_us(resume: u8) -> u64 {
+    request(0xf1u8, 21u8, resume, 0u16, 2u32)
+}
+
+pub fn time_elapsed_raw_us(resume: u8) -> u64 {
+    request(0xf1u8, 21u8, resume, 0u16, 3u32)
+}
+
+pub fn time_jiffies_us(us: u32, resume: u8) -> u64 {
+    if us > 16000000u32 { return 0u64 }
+    request(0xf2u8, 21u8, resume, 0u16, us)
+}
+
+pub fn time_sleep_us(us: u32, resume: u8) -> u64 {
+    if us == 0u32 || us > 50000u32 { return 0u64 }
+    request(0xf3u8, 21u8, resume, 0u16, us)
+}
+
+pub fn time_busy_us(us: u8, resume: u8) -> u64 {
+    if us == 0u8 || us > 10u8 { return 0u64 }
+    request(0xf4u8, 21u8, resume, 0u16, us.to_u32())
+}
+
+pub fn timer_after_us(us: u32, resume: u8) -> u64 {
+    if us < 1000u32 || us > 16000000u32 { return 0u64 }
+    request(0xf5u8, 21u8, resume, 0u16, us)
+}
+
+// Absolute deadline: the last monotonic mark plus this duration.
+pub fn timer_at_mark_us(us: u32, resume: u8) -> u64 {
+    if us < 1000u32 || us > 16000000u32 { return 0u64 }
+    request(0xf6u8, 21u8, resume, 0u16, us)
+}
+
+pub fn timer_forward(restarts: u8, resume: u8) -> u64 {
+    if restarts == 0u8 || restarts > 7u8 { return 0u64 }
+    request(0xf7u8, 21u8, resume, 0u16, restarts.to_u32())
+}
+
+pub fn timing_queue(resume: u8) -> u64 {
+    request(0xf8u8, 21u8, resume, 0u16, 0u32)
+}
+
+pub fn timing_queue_after_us(us: u32, resume: u8) -> u64 {
+    if us == 0u32 || us > 16000000u32 { return 0u64 }
+    request(0xf9u8, 21u8, resume, 0u16, us)
+}
+
+pub fn timing_stamp_bh(resume: u8) -> u64 {
+    request(0xfau8, 21u8, resume, 0u16, 0u32)
+}
+
+// Owner-only synchronous drain; a worker can only request cancellation.
+pub fn timing_drain(resume: u8) -> u64 {
+    request(0xfbu8, 21u8, resume, 0u16, 0u32)
+}
+
+pub fn timing_cancel_async(resume: u8) -> u64 {
+    request(0xfcu8, 21u8, resume, 0u16, 0u32)
+}
+
+pub fn timing_event(event: u64) -> bool {
+    version(event) == 1u8 && entry(event) == 0x95u8 && bus(event) == 0x95u8 &&
+        saved(event) == 0u16 && flags(event) == 0u8
+}
+
+pub fn timing_result(reply: u64) -> u64 {
+    let op = previous_op(reply)
+    if op < 0xf0u8 || op > 0xfcu8 || previous_role(reply) != 21u8 ||
+        (reply >> 32u64).to_u16() != 0u16 { return 0u64 }
+    if failed(reply) { return propagate(reply) }
+    if op != 0xf1u8 && op != 0xf2u8 && result(reply) != 0i32 { return 0u64 }
+    finish(result(reply))
+}

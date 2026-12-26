@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_timing_jobs
+
+// Immediate work reports the scheduler's tick rate. Delayed work measures
+// a bounded sleep. The bottom half takes a native monotonic timestamp.
+@c_fn("bk_timing_jobs_step_v1", signal_safe: true)
+pub fn bk_timing_jobs_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.timing_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if ch == 1u8 || ch == 3u8 || ch == 4u8 { return bk.timing_queue(1u8) }
+        if ch == 2u8 { return bk.timer_after_us(16000000u32, 1u8) }
+        if ch == 5u8 { return bk.timing_queue_after_us(1000u32, 1u8) }
+        if ch == 0x40u8 { return bk.timing_drain(1u8) }
+        if ch == 0x80u8 { return bk.time_jiffies_us(1000000u32, 1u8) }
+        if ch == 0x81u8 { return bk.time_mark_mono(1u8) }
+        return 0u64
+    }
+    if ch == 1u8 {
+        if pc == 1u8 { return bk.timing_queue_after_us(1000u32, 2u8) }
+        if pc == 2u8 { return bk.timing_stamp_bh(3u8) }
+    }
+    if ch == 2u8 {
+        if pc == 1u8 { return bk.timing_queue(2u8) }
+        if pc == 2u8 { return bk.timing_queue_after_us(16000000u32, 3u8) }
+    }
+    if ch == 3u8 && pc == 1u8 { return bk.timing_queue(2u8) }
+    if ch == 0x81u8 {
+        if pc == 1u8 { return bk.time_sleep_us(500u32, 2u8) }
+        if pc == 2u8 { return bk.time_elapsed_mono_us(3u8) }
+    }
+    bk.timing_result(reply)
+}

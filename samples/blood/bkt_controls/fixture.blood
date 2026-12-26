@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bkt_controls
+
+@overflow(wrap)
+pub fn test_offset(input: u16) -> u64 {
+    let actual = input.to_i32() - 10i32
+    bk.request(0xf0u8, 16u8, 1u8, 0xfffdu16, actual.to_u32() & 0xffffffu32)
+}
+
+@c_fn("bkt_fixture_v1", signal_safe: true)
+pub fn bkt_fixture_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0x90u8 ||
+        bk.entry(event) != 0x90u8 || bk.channel(event) != 1u8 ||
+        bk.flags(event) != 0u8 { return 0u64 }
+    if bk.pc(event) == 0u8 && reply == 0u64 { return test_offset(bk.saved(event)) }
+    if bk.pc(event) == 1u8 && bk.saved(event) == 0xfffdu16 &&
+        reply == 0xf010000000000000u64 { return bk.finish(0i32) }
+    0u64
+}

@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _LINUX_BLOOD_COLLECTIONS_H
+#define _LINUX_BLOOD_COLLECTIONS_H
+
+#include <linux/blood/abi.h>
+
+#define BK_COLLECTION_BUS	0x93
+#define BK_COLLECTION_ENTRY	0x93
+#define BK_COLLECTION_ROLE	19
+#define BK_COLLECTION_END	BIT(24)
+
+enum bk_collection_kind {
+	BK_BITMAP = 0xf0,
+	BK_LIST,
+	BK_RBTREE,
+	BK_MAPLE,
+	BK_XARRAY,
+};
+
+enum bk_collection_command {
+	BK_INSERT = 1,
+	BK_REPLACE,
+	BK_LOOKUP,
+	BK_ERASE,
+	BK_SEEK,
+	BK_NEXT,
+	BK_ACQUIRE,
+	BK_RESIZE,
+	BK_STAGE,
+	BK_SPLICE,
+	BK_UNLINK,
+	BK_COUNT,
+};
+
+#define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
+#define BK_COLLECTION_ALL	GENMASK(BK_COUNT, BK_INSERT)
+
+struct bk_collection;
+
+/* Each instance owns a single, immutable collection kind. Sleepable context. */
+struct bk_collection *bk_collection_create(enum bk_collection_kind kind, unsigned int limit);
+void bk_collection_close(struct bk_collection *owner);
+void bk_collection_destroy(struct bk_collection *owner);
+
+/* Internal transaction interface for the direct, statically named runner. */
+int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock);
+int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *call,
+			   const struct bk_request *req);
+void bk_collection_end(struct bk_collection *owner, int status);
+
+#define BK_DEFINE_COLLECTION_RUNNER(name, policy)				\
+	BK_DEFINE_RUNNER(name##_pump, policy, bk_collection_dispatch, struct bk_collection) \
+	static int name(struct bk_collection *owner, u8 channel, u32 rights,	\
+			bool trylock, s32 *result)				\
+	{									\
+		int ret;							\
+										\
+		if (!result)							\
+			return -EINVAL;						\
+		ret = bk_collection_begin(owner, channel, rights, trylock);	\
+		if (ret)							\
+			return ret;						\
+		ret = name##_pump(owner, BK_COLLECTION_ENTRY, BK_COLLECTION_BUS,	\
+				  channel, result);				\
+		bk_collection_end(owner, ret);					\
+		return ret;							\
+	}
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+bool bk_collection_wait_revoked(struct bk_collection *owner);
+void bk_collection_fail_after(struct bk_collection *owner, int successes);
+unsigned int bk_collection_allocated(struct bk_collection *owner);
+#endif
+#endif /* _LINUX_BLOOD_COLLECTIONS_H */

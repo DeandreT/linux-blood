@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Serial v1: channel 0 configures a line, channel 1 handles one receive window.
+pub fn serial_event(event: u64) -> bool {
+    version(event) == 1u8 && entry(event) == 0x92u8 && bus(event) == 0x92u8 &&
+        channel(event) <= 1u8 && saved(event) == 0u16 && flags(event) == 0u8
+}
+
+pub fn serial_baud(rate: u32) -> u64 {
+    if rate != 57600u32 && rate != 115200u32 { return 0u64 }
+    request(0xf0u8, 18u8, 1u8, 0u16, rate)
+}
+
+pub fn serial_parity_none() -> u64 { request(0xf1u8, 18u8, 2u8, 0u16, 0u32) }
+pub fn serial_parity_even() -> u64 { request(0xf1u8, 18u8, 2u8, 0u16, 1u32) }
+pub fn serial_parity_odd() -> u64 { request(0xf1u8, 18u8, 2u8, 0u16, 2u32) }
+
+pub fn serial_flow(enabled: bool) -> u64 {
+    if enabled { return request(0xf2u8, 18u8, 3u8, 0u16, 1u32) }
+    request(0xf2u8, 18u8, 3u8, 0u16, 0u32)
+}
+
+/// Three inline octets, in transmission order. Result is the accepted prefix.
+pub fn serial_write(first: u8, middle: u8, last: u8) -> u64 {
+    let frame = (first.to_u32() << 16u32) | (middle.to_u32() << 8u32) | last.to_u32()
+    request(0xf3u8, 18u8, 4u8, 0u16, frame)
+}
+
+/// Resume only after the exact prefix accepted by serial_write.
+pub fn serial_write_all(accepted: u8) -> u64 {
+    if accepted > 3u8 { return 0u64 }
+    request(0xf4u8, 18u8, 5u8, 0u16, accepted.to_u32())
+}
+
+pub fn serial_wait_sent() -> u64 { request(0xf5u8, 18u8, 6u8, 0u16, 0u32) }
+pub fn serial_flush() -> u64 { request(0xf6u8, 18u8, 7u8, 0u16, 0u32) }
+pub fn serial_window() -> u64 { request(0xf7u8, 18u8, 1u8, 0u16, 0u32) }
+
+pub fn serial_window_len(reply: u64) -> u8 {
+    if previous_op(reply) != 0xf7u8 || previous_role(reply) != 18u8 ||
+        result(reply) < 256i32 || result(reply) > 2303i32 { return 0u8 }
+    (reply >> 8u64).to_u8()
+}
+
+pub fn serial_first(reply: u64) -> u8 { reply.to_u8() }
+
+pub fn serial_echo(count: u8) -> u64 {
+    if count == 0u8 || count > 8u8 { return 0u64 }
+    request(0xf8u8, 18u8, 2u8, 0u16, count.to_u32())
+}

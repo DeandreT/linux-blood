@@ -1,0 +1,4 @@
+{"version":1,"suite":"bkt_flags","cases":[
+  {"case":"test_mask_noise","input":65503},
+  {"case":"test_field_clear","input":65423}
+]}

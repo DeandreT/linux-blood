@@ -95,6 +95,42 @@ class CheckTest(unittest.TestCase):
             with self.subTest(op=op), self.assertRaises(ValueError):
                 check_asm(f"  0: cmovoq %rcx, %rax\n  4: {op}\n  6: retq\n")
 
+    def test_bit_test(self):
+        def listing(op="btq $0x20, %rdi", branch="jb 0xc3 <leaf+0xc3>", at="31"):
+            return (f"0000 <leaf>:\n  2c: {op}\n  {at}: {branch}\n"
+                    "  37: cmpb $0x3, %al\n  c3: retq\n")
+
+        check_asm(listing())
+        for reg in ("rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11"):
+            for bit in ("0", "0x0", "32", "63", "0x3f"):
+                check_asm(listing(f"btq\t${bit}, %{reg}", "jb 0xc3"))
+        for args in ("$64, %rdi", "$0x40, %rdi", "$0xff, %rdi", "$-1, %rdi",
+                     "$0x20+1, %rdi", "%rcx, %rdi", "32, %rdi", "$1, (%rax)",
+                     "$1, 8(%rdi,%rax,8)", "$1, %rdi # suffix", "$1, %rdi, %rax",
+                     "$1, %rdi:8", "$1", "%rdi, $1", "$1, %rdi; retq"):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                check_asm(listing("btq " + args))
+        for reg in ("rbx", "rbp", "rsp", "rip", "r12", "r13", "r14", "r15",
+                    "edi", "di", "dil", "r8d", "xmm0", "r16", "fs"):
+            with self.subTest(reg=reg), self.assertRaises(ValueError):
+                check_asm(listing(f"btq $1, %{reg}"))
+        for op in ("bt", "btw", "btl", "btsq", "btrq", "btcq", "lock btq"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(listing(op + " $1, %rdi"))
+        for branch in ("je 0xc3", "jbe 0xc3", "jo 0xc3", "jmp 0xc3", "jb *%rax",
+                       "jb 0x2c", "jb 0x31", "jb 0x38", "jb 0xc3 <other+0xc3>",
+                       "jb 0xc3 <leaf+0x37>", "jb 0xc3 # tail", "jb 0xc3, %rax",
+                       "retq", "xorl %eax, %eax\n  33: jb 0xc3"):
+            with self.subTest(branch=branch), self.assertRaises(ValueError):
+                check_asm(listing(branch=branch))
+        with self.assertRaises(ValueError):
+            check_asm(listing(at="32"))
+        with self.assertRaises(ValueError):
+            check_asm("  0: btq $1, %rax\n")
+        for op in ("pushq %rax", "movq (%rax), %rax", "callq 0xc3", "jmp 0x2c"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(listing().replace("cmpb $0x3, %al", op))
+
     def test_relocations(self):
         text = "Relocations [\n Section (4) .rela.stack_sizes {\n 0x0 R_X86_64_64 .text 0x0\n }\n]\n"
         check_relocations("Relocations [\n]\n")

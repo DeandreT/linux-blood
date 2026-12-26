@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_timing_clock
+
+// Keep the time mark in the invocation that consumes it.
+@c_fn("bk_timing_clock_step_v1", signal_safe: true)
+pub fn bk_timing_clock_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.timing_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if ch == 1u8 || ch == 4u8 || ch == 7u8 { return bk.time_mark_mono(1u8) }
+        if ch == 2u8 { return bk.time_mark_boot(1u8) }
+        if ch == 3u8 { return bk.time_mark_raw(1u8) }
+        if ch == 5u8 { return bk.time_jiffies_us(1u32, 1u8) }
+        if ch == 6u8 || ch == 8u8 || ch == 9u8 {
+            return bk.timer_after_us(16000000u32, 1u8)
+        }
+        if ch == 10u8 { return bk.timing_queue(1u8) }
+        if ch == 0x40u8 || ch == 0x80u8 { return bk.timing_drain(1u8) }
+        if ch == 0x81u8 { return bk.timing_cancel_async(1u8) }
+        return 0u64
+    }
+    if ch == 1u8 {
+        if pc == 1u8 { return bk.time_sleep_us(1000u32, 2u8) }
+        if pc == 2u8 { return bk.time_busy_us(2u8, 3u8) }
+        if pc == 3u8 { return bk.time_elapsed_mono_us(4u8) }
+    }
+    if pc == 1u8 {
+        if ch == 2u8 || ch == 4u8 { return bk.time_elapsed_boot_us(2u8) }
+        if ch == 3u8 { return bk.time_elapsed_raw_us(2u8) }
+        if ch == 7u8 { return bk.timer_at_mark_us(2000u32, 2u8) }
+        if ch == 8u8 { return bk.timer_after_us(2000u32, 2u8) }
+        if ch == 9u8 { return bk.timing_queue_after_us(1000u32, 2u8) }
+    }
+    if ch == 7u8 && pc == 2u8 { return bk.timer_forward(2u8, 3u8) }
+    bk.timing_result(reply)
+}

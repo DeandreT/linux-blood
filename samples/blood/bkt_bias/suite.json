@@ -1,0 +1,4 @@
+{"version":1,"suite":"bkt_bias","cases":[
+  {"case":"test_below_zero","input":7},
+  {"case":"test_above_zero","input":14}
+]}

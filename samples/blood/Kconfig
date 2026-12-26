@@ -217,4 +217,60 @@ config SAMPLE_BLOOD_REGISTERED_USB_KUNIT_TEST
 
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_KUNIT_DECLARATIONS
+	bool "Blood scalar test declarations and runner controls"
+	depends on KUNIT=y && PRINTK
+	help
+	  Build two generated KUnit suites and the trusted failure-path
+	  controls. No devices or modules are needed.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_FILES_KUNIT_TEST
+	bool "KUnit tests for Blood miscellaneous file policies"
+	depends on KUNIT=y
+	help
+	  Temporarily register two synthetic miscellaneous devices in a
+	  dedicated test kernel. Exercise their file operations on anonymous
+	  files with kernel buffers. Enable COMPAT for compat ioctl checks.
+
+	  If unsure, say N.
+
+source "samples/blood/serdev/Kconfig"
+
+config BLOOD_TIMING_KUNIT_TEST
+	bool "Blood timer and workqueue tests"
+	depends on BLOOD_TIMING && KUNIT=y && SAMPLES
+	help
+	  Run two independent Blood policies against private kernel timers,
+	  work items and bounded time measurements.
+
+config SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST
+	bool "KUnit tests for Blood kernel collections"
+	depends on SAMPLES && BLOOD_COLLECTIONS && KUNIT=y
+	help
+	  Build two independent Blood packages and their common test suite.
+	  Use private synthetic records and per-instance allocation failures.
+
+config SAMPLE_BLOOD_CONTROL_DEBUG_KUNIT_TEST
+	bool "KUnit tests for Blood debugfs controls"
+	depends on KUNIT=y
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	help
+	  Exercise a synthetic platform counter and a separately owned
+	  counter in a disposable guest. With DEBUG_FS disabled, verify
+	  the unavailable result instead. No userspace mount is required.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_CONTROL_CONFIG_KUNIT_TEST
+	bool "KUnit tests for Blood configfs controls"
+	depends on KUNIT=y && CONFIGFS_FS=y
+	help
+	  Exercise dynamic groups and their period attributes on a synthetic
+	  configfs subsystem in a disposable guest. No userspace mount is
+	  required.
+
+	  If unsure, say N.
+
 endif # BLOOD

@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_window
+
+@c_fn("bk_window_step_v1", signal_safe: true)
+pub fn bk_window_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.file_event(event) { return 0u64 }
+    if bk.pc(event) != 0u8 { return bk.file_complete(event, reply) }
+    if reply != 0u64 { return 0u64 }
+    if bk.file_is_register(event) { return bk.file_register() }
+    if bk.file_is_open(event) { return bk.file_open(42u16) }
+    if bk.file_is_read(event) { return bk.file_read(2u8) }
+    if bk.file_is_write(event) { return bk.file_write(5u8) }
+    if bk.file_is_get(event) { return bk.file_get() }
+    if bk.file_is_set(event) { return bk.fail_errno(13u16) } // EACCES
+    bk.fail_errno(25u16) // ENOTTY
+}

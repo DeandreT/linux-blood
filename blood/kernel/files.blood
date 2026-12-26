@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Each callback requests one typed grant. C performs I/O only after Finish.
+pub fn file_register() -> u64 { request(0xf0u8, 17u8, 1u8, 0u16, 0u32) }
+pub fn file_open(initial: u16) -> u64 {
+    request(0xf1u8, 17u8, 1u8, 0u16, initial.to_u32())
+}
+pub fn file_read(limit: u8) -> u64 {
+    request(0xf2u8, 17u8, 1u8, 0u16, limit.to_u32())
+}
+pub fn file_write(limit: u8) -> u64 {
+    request(0xf3u8, 17u8, 1u8, 0u16, limit.to_u32())
+}
+pub fn file_get() -> u64 { request(0xf4u8, 17u8, 1u8, 0u16, 0u32) }
+pub fn file_set() -> u64 { request(0xf5u8, 17u8, 1u8, 0u16, 0u32) }
+pub fn file_hello() -> u64 { request(0xf6u8, 17u8, 1u8, 0u16, 0u32) }
+
+pub fn file_is_register(event: u64) -> bool { channel(event) == 0u8 }
+pub fn file_is_open(event: u64) -> bool { channel(event) == 1u8 }
+pub fn file_is_read(event: u64) -> bool { channel(event) == 2u8 }
+pub fn file_is_write(event: u64) -> bool { channel(event) == 3u8 }
+pub fn file_is_get(event: u64) -> bool { channel(event) == 4u8 }
+pub fn file_is_set(event: u64) -> bool { channel(event) == 5u8 }
+pub fn file_is_hello(event: u64) -> bool { channel(event) == 6u8 }
+
+pub fn file_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0x91u8 && entry(event) == 0x91u8 &&
+        flags(event) == 0u8 && saved(event) == 0u16 && channel(event) <= 6u8
+}
+
+@overflow(wrap)
+pub fn file_complete(event: u64, reply: u64) -> u64 {
+    if !file_event(event) || pc(event) != 1u8 ||
+        previous_op(reply) != 0xf0u8 + channel(event) || previous_role(reply) != 17u8 ||
+        (reply >> 32u64).to_u16() != 0u16 { return 0u64 }
+    if failed(reply) { return propagate(reply) }
+    if result(reply) != 0i32 { return 0u64 }
+    finish(0i32)
+}

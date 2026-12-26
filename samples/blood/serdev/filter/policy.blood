@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_serial_filter
+
+// Consume noise one byte at a time. Echo at most two bytes of a marked prefix.
+@c_fn("bk_serial_filter_step_v1", signal_safe: true)
+pub fn bk_serial_filter_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.serial_event(event) == false { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    if bk.channel(event) == 1u8 {
+        if pc == 0u8 { return bk.serial_window() }
+        if pc == 1u8 {
+            let count = bk.serial_window_len(reply)
+            if count == 0u8 { return 0u64 }
+            if bk.serial_first(reply) != 0xa5u8 { return bk.finish(1i32) }
+            if count == 1u8 { return bk.serial_echo(1u8) }
+            return bk.serial_echo(2u8)
+        }
+        if pc == 2u8 { return bk.finish(bk.result(reply)) }
+        return 0u64
+    }
+    if pc == 0u8 { return bk.serial_baud(57600u32) }
+    if pc == 1u8 { return bk.serial_parity_odd() }
+    if pc == 2u8 { return bk.serial_flow(true) }
+    if pc == 3u8 { return bk.serial_write(0x46u8, 0x30u8, 0x32u8) }
+    if pc == 4u8 { return bk.serial_write_all(reply.to_u8()) }
+    if pc == 5u8 { return bk.serial_wait_sent() }
+    if pc == 6u8 { return bk.serial_flush() }
+    if pc == 7u8 { return bk.finish(0i32) }
+    0u64
+}

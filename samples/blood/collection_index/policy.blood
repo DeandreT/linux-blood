@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_index
+
+// Update a threshold, then return the next higher threshold's label.
+fn thresholds(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 { return bk.rb_insert(8u8, 80u8, 1u8) }
+    if pc == 1u8 { return bk.rb_insert(3u8, 30u8, 2u8) }
+    if pc == 2u8 { return bk.rb_insert(12u8, 120u8, 3u8) }
+    if pc == 3u8 { return bk.rb_replace(8u8, 81u8, 4u8) }
+    if pc == 4u8 && bk.collection_value(reply) == 80i32 { return bk.rb_lower_bound(4u8, 5u8) }
+    if pc == 5u8 && bk.collection_value(reply) == 81i32 { return bk.rb_next(6u8) }
+    if pc == 6u8 { return bk.finish(bk.collection_value(reply)) }
+    0u64
+}
+
+// Seek from inside the first window and skip its remaining indices.
+fn windows(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 { return bk.maple_insert_range(10u8, 15u8, 7u8, 1u8) }
+    if pc == 1u8 { return bk.maple_insert_range(20u8, 25u8, 9u8, 2u8) }
+    if pc == 2u8 { return bk.maple_seek(12u8, 3u8) }
+    if pc == 3u8 && bk.maple_last(reply) == 15i32 { return bk.maple_next(4u8) }
+    if pc == 4u8 { return bk.finish(bk.collection_key(reply)) }
+    0u64
+}
+
+@c_fn("bk_index_step_v1", signal_safe: true)
+pub fn bk_index_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let channel = bk.channel(event)
+    let pc = bk.pc(event)
+    if channel == 0u8 { return thresholds(pc, reply) }
+    if channel == 1u8 { return windows(pc, reply) }
+    if channel == 2u8 {
+        if pc == 0u8 { return bk.xa_replace(9u8, 42u8, 1u8) }
+        if pc == 1u8 { return bk.finish(bk.collection_value(reply)) }
+    }
+    if channel == 3u8 {
+        if pc == 0u8 { return bk.xa_get(9u8, 1u8) }
+        if pc == 1u8 { return bk.finish(bk.collection_value(reply)) }
+    }
+    0u64
+}

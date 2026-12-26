@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_config
+
+@c_fn("bk_config_step_v1", signal_safe: true)
+pub fn bk_config_step_v1(event: u64, reply: u64) -> u64 {
+    let ch = bk.channel(event)
+    if !bk.control_valid(event, reply) || ch < 6u8 { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if ch == 6u8 { return bk.control_child() }
+        if ch == 7u8 { return bk.control_attr_read() }
+        return bk.control_attr_input()
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let period = bk.result(reply)
+    if ch == 6u8 {
+        if period == 0i32 { return bk.finish(20i32) }
+        if period == 1i32 { return bk.finish(1000i32) }
+        return bk.fail_errno(22u16)
+    }
+    if period < 2i32 || period > 60000i32 { return bk.fail_errno(34u16) }
+    if (period & 1i32) != 0i32 { return bk.fail_errno(22u16) }
+    bk.finish(period)
+}

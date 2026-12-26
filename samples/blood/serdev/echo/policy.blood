@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_serial_echo
+
+@c_fn("bk_serial_echo_step_v1", signal_safe: true)
+pub fn bk_serial_echo_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.serial_event(event) == false { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    if bk.channel(event) == 0u8 {
+        if pc == 0u8 { return bk.serial_baud(115200u32) }
+        if pc == 1u8 { return bk.serial_parity_even() }
+        if pc == 2u8 { return bk.serial_flow(false) }
+        if pc == 3u8 { return bk.serial_write(0x45u8, 0x30u8, 0x31u8) }
+        if pc == 4u8 { return bk.serial_write_all(reply.to_u8()) }
+        if pc == 5u8 { return bk.serial_wait_sent() }
+        if pc == 6u8 { return bk.serial_flush() }
+        if pc == 7u8 { return bk.finish(0i32) }
+    } else {
+        if pc == 0u8 { return bk.serial_window() }
+        if pc == 1u8 { return bk.serial_echo(bk.serial_window_len(reply)) }
+        if pc == 2u8 { return bk.finish(bk.result(reply)) }
+    }
+    0u64
+}

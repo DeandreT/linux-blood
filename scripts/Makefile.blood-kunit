@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# A built-in suite gets one generated registration unit and one verified leaf.
+obj-y += suite.o scalar.o
+targets += suite.stamp
+clean-files += suite.stamp suite.c suite-src/entry.blood suite-src/cases.blood \
+	       suite-src/package.blood
+
+bkt-gen := $(srctree)/scripts/blood/kunit_gen.py
+bkt-cc := $(srctree)/scripts/blood/compile.py
+bkt-api := $(abspath $(srctree)/blood/kernel)
+bkt-files := $(sort $(wildcard $(bkt-api)/*.blood))
+bkt-symbol := $(blood-suite)_step_v1
+bkt-render = $(PYTHON3) $(bkt-gen) "$(blood-suite)" "$(src)" "$(obj)"
+quiet_cmd_bkt_write = BKTGEN  $@
+      cmd_bkt_write = $(bkt-render) && touch "$@"
+quiet_cmd_bkt_check = BKTCHECK $@
+      cmd_bkt_check = $(bkt-render) --verify
+
+define bkt_refresh
+	$(if $(if-changed-cond),$(cmd_and_savecmd),$(call cmd,bkt_check))
+endef
+
+$(obj)/suite.stamp: $(src)/suite.json $(src)/cases.blood $(bkt-gen) \
+		    $(srctree)/scripts/Makefile.blood-kunit $(kbuild-file) FORCE
+	$(call bkt_refresh,bkt_write)
+
+$(obj)/suite.c: $(obj)/suite.stamp
+	@:
+
+quiet_cmd_bkt_leaf = BLOOD   $@
+      cmd_bkt_leaf = BLOOD_SOURCES='$(call escsq,$(bkt-files))' \
+	$(PYTHON3) $(bkt-cc) --config "$(abspath include/config/auto.conf)" \
+	--blood "$(or $(filter /%,$(BLOODC)),$(error BLOODC must be absolute))" \
+	--clang "$(CC)" --kernel-api "$(bkt-api)" --package "$(abspath $(obj)/suite-src)" \
+	--entry $(blood-suite).$(bkt-symbol) --symbol $(bkt-symbol) --output "$@" $(cmd_objtool)
+
+define rule_bkt_leaf
+	$(call cmd_and_savecmd,bkt_leaf)
+	$(call cmd,gen_objtooldep)
+endef
+
+$(obj)/scalar.o: $(obj)/suite.stamp $(bkt-cc) $(bkt-files) \
+		 $(filter /%,$(BLOODC)) $(shell command -v "$(CC)") include/config/auto.conf FORCE
+	$(call if_changed_rule,bkt_leaf)
