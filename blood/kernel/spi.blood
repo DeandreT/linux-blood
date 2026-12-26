@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+/// A successful reply holds a CPU-order unsigned word, distinct from errno.
+pub fn spi_read_be16_result(reply: u64) -> i32 {
+    if previous_op(reply) != 0x20u8 || previous_role(reply) != 3u8 ||
+        (reply >> 32u64).to_u16() != 0u16 {
+        return -71i32 // EPROTO
+    }
+    let value = result(reply)
+    if value < -4095i32 || value > 65535i32 { return -71i32 }
+    value
+}

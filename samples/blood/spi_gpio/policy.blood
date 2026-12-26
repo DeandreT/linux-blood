@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_spi_gpio
+
+@overflow(wrap)
+fn after_unit(status: i32, next: u64) -> u64 {
+    if status < 0i32 { return bk.fail_errno((0i32 - status).to_u16()) }
+    next
+}
+
+fn probe(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 && reply == 0u64 { return bk.acquire_ready(1u8) }
+    if pc == 1u8 { return after_unit(bk.acquire_ready_result(reply), bk.acquire_enable(2u8)) }
+    if pc == 2u8 { return after_unit(bk.acquire_enable_result(reply), bk.gpio_set(true, 3u8)) }
+    if pc == 3u8 { return after_unit(bk.gpio_set_result(reply), bk.publish_temp(4u8)) }
+    if pc == 4u8 { return after_unit(bk.hwmon_publish_result(reply), bk.finish(0i32)) }
+    0u64
+}
+
+// Command 0x01 returns signed hundredths of a degree, -40 to +125 Celsius.
+@overflow(wrap)
+fn read_temp(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 && reply == 0u64 { return bk.gpio_get(1u8) }
+    if pc == 1u8 {
+        let ready = bk.gpio_get_result(reply)
+        if ready < 0i32 { return bk.fail_errno((0i32 - ready).to_u16()) }
+        if ready == 0i32 { return bk.fail_errno(11u16) } // EAGAIN
+        return bk.spi_read_be16(0x01u8, 2u8)
+    }
+    if pc == 2u8 {
+        let word = bk.spi_read_be16_result(reply)
+        if word < 0i32 { return bk.fail_errno((0i32 - word).to_u16()) }
+        let sample = word.to_i16().to_i32()
+        if sample < -4000i32 || sample > 12500i32 { return bk.fail_errno(34u16) } // ERANGE
+        return bk.finish(sample * 10i32)
+    }
+    0u64
+}
+
+@c_fn("bk_spi_gpio_step_v1", signal_safe: true)
+pub fn bk_spi_gpio_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 1u8 ||
+        bk.channel(event) != 0u8 || bk.saved(event) != 0u16 || bk.flags(event) != 0u8 {
+        return 0u64
+    }
+    if bk.entry(event) == 1u8 { return probe(bk.pc(event), reply) }
+    if bk.entry(event) == 2u8 { return read_temp(bk.pc(event), reply) }
+    0u64
+}

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// The driver fixes the connection name and which lookup mode is legal.
+// A successful lookup returns 1 for present, 0 for optional absence.
+pub fn clock_get(resume: u8) -> u64 {
+    request(0x60u8, 7u8, resume, 0u16, 0u32)
+}
+
+pub fn clock_get_optional(resume: u8) -> u64 {
+    request(0x60u8, 7u8, resume, 0u16, 1u32)
+}
+
+pub fn clock_enable(resume: u8) -> u64 {
+    request(0x61u8, 7u8, resume, 0u16, 0u32)
+}
+
+// Enabled clock, Hz; rates beyond the signed reply range return -ERANGE.
+pub fn clock_rate(resume: u8) -> u64 {
+    request(0x62u8, 7u8, resume, 0u16, 0u32)
+}

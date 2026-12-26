@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// C constructs the event and reply for each synchronous policy step.
+pub fn version(event: u64) -> u8 { (event >> 56u64).to_u8() }
+pub fn entry(event: u64) -> u8 { (event >> 48u64).to_u8() }
+pub fn bus(event: u64) -> u8 { (event >> 40u64).to_u8() }
+pub fn channel(event: u64) -> u8 { (event >> 32u64).to_u8() }
+pub fn pc(event: u64) -> u8 { (event >> 24u64).to_u8() }
+pub fn saved(event: u64) -> u16 { (event >> 8u64).to_u16() }
+pub fn flags(event: u64) -> u8 { event.to_u8() }
+
+pub fn previous_op(reply: u64) -> u8 { (reply >> 56u64).to_u8() }
+pub fn previous_role(reply: u64) -> u8 { (reply >> 48u64).to_u8() }
+pub fn result(reply: u64) -> i32 { reply.to_i32() }
+pub fn failed(reply: u64) -> bool { result(reply) < 0i32 }
+
+// Invalid encodings return zero, which the runner rejects before dispatch.
+pub fn finish(value: i32) -> u64 {
+    if value < -8388608i32 || value > 8388607i32 { return 0u64 }
+    0x0100000000000000u64 | (value.to_u64() & 0xffffffu64)
+}
+
+pub fn fail_errno(errno: u16) -> u64 {
+    if errno == 0u16 || errno > 4095u16 { return 0u64 }
+    0x0200000000000000u64 | errno.to_u64()
+}
+
+@overflow(wrap)
+pub fn propagate(reply: u64) -> u64 {
+    let code = result(reply)
+    if code >= 0i32 || code < -4095i32 { return 0u64 }
+    fail_errno((0i32 - code).to_u16())
+}
+
+// Family-specific policies can wrap this constructor in a typed operation.
+pub fn request(op: u8, role: u8, resume: u8, saved: u16, arg: u32) -> u64 {
+    if op < 16u8 || role == 0u8 || resume == 0u8 || arg > 0xffffffu32 {
+        return 0u64
+    }
+    (op.to_u64() << 56u64) | (role.to_u64() << 48u64) |
+        (resume.to_u64() << 40u64) | (saved.to_u64() << 24u64) | arg.to_u64()
+}
+
+pub fn acquire_ready(resume: u8) -> u64 {
+    request(0x10u8, 1u8, resume, 0u16, 0u32)
+}
+
+pub fn acquire_enable(resume: u8) -> u64 {
+    request(0x10u8, 2u8, resume, 0u16, 0u32)
+}
+
+pub fn gpio_get(resume: u8) -> u64 {
+    request(0x11u8, 1u8, resume, 0u16, 0u32)
+}
+
+pub fn gpio_set(high: bool, resume: u8) -> u64 {
+    if high { return request(0x12u8, 2u8, resume, 0u16, 1u32) }
+    request(0x12u8, 2u8, resume, 0u16, 0u32)
+}
+
+pub fn spi_read_be16(cmd: u8, resume: u8) -> u64 {
+    request(0x20u8, 3u8, resume, 0u16, cmd.to_u32())
+}
+
+pub fn smbus_read_word(reg: u8, resume: u8) -> u64 {
+    request(0x30u8, 4u8, resume, 0u16, reg.to_u32())
+}
+
+pub fn smbus_read_byte(reg: u8, resume: u8) -> u64 {
+    request(0x31u8, 4u8, resume, 0u16, reg.to_u32())
+}
+
+pub fn publish_temp(resume: u8) -> u64 {
+    request(0x40u8, 5u8, resume, 0u16, 0u32)
+}

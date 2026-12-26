@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_spi_gpio"
+    src: "."
+    caps: []
+    deps: [Dep { name: "bk", caps: [] }]
+    ffi: Ffi { symbols: ["bk_spi_gpio_step_v1"] }
+}

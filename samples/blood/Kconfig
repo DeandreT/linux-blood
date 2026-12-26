@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+if BLOOD
+
+config SAMPLE_BLOOD_MINIMAL
+	tristate "Blood hysteresis sample"
+	depends on m
+	help
+	  Build blood_minimal.ko to demonstrate a C module calling a Blood
+	  function. The module checks both transitions of a hysteresis
+	  controller at initialization without accessing any devices.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_I2C_HWMON
+	tristate "Blood I2C hardware monitoring sample"
+	depends on I2C && HWMON && SYSFS
+	help
+	  Build a sample I2C hardware monitoring driver that passes scalar
+	  values to a Blood function. The native driver handles bus access
+	  and registers the hardware monitoring interface.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_I2C_HWMON_KUNIT_TEST
+	bool "KUnit tests for the Blood I2C hardware monitor"
+	depends on KUNIT=y && SAMPLE_BLOOD_I2C_HWMON=y
+	help
+	  Exercise the built-in hardware monitoring driver using a virtual
+	  I2C adapter. The tests do not require a physical sensor.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_SPI_GPIO
+	tristate "Blood SPI and GPIO hardware monitoring sample"
+	depends on SPI && GPIOLIB && HWMON && SYSFS && m
+	help
+	  Build a sample SPI hardware monitor that uses GPIOs and passes
+	  scalar measurements to Blood for processing.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_USB_METER
+	tristate "Blood USB meter sample"
+	depends on USB && SYSFS && m
+	help
+	  Build a sample USB meter driver that processes scalar values in
+	  Blood and exposes readings through sysfs.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_PLATFORM_WORK
+	tristate "Blood platform driver workqueue sample"
+	depends on COMMON_CLK && RESET_CONTROLLER && m
+	help
+	  Build a sample platform driver that combines a Blood policy with
+	  native clock, reset and workqueue operations.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_KUNIT_TEST
+	bool "KUnit tests for the Blood kernel API"
+	depends on KUNIT=y
+	help
+	  Build the Blood kernel API tests into the kernel. KUnit runs them
+	  during boot when enabled. The tests need no hardware.
+
+	  If unsure, say N.
+
+endif # BLOOD

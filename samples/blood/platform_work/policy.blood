@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_platform_work
+
+// Bring up the fixture clock before releasing reset. Only a fixture with
+// a reset line needs the 20 ms settling interval before the one-shot sample.
+priv fn probe(pc: u8, result: i32) -> u64 {
+    if pc == 0u8 { return bk.clock_get_optional(1u8) }
+    if pc == 1u8 {
+        if result == 1i32 { return bk.clock_enable(2u8) }
+        if result == 0i32 { return bk.reset_get_optional_exclusive(3u8) }
+    }
+    if pc == 2u8 { return bk.reset_get_optional_exclusive(3u8) }
+    if pc == 3u8 {
+        if result == 1i32 { return bk.reset_deassert(4u8) }
+        if result == 0i32 { return bk.queue_delayed_work(0u16, 5u8) }
+    }
+    if pc == 4u8 { return bk.queue_delayed_work(20u16, 5u8) }
+    if pc == 5u8 { return bk.finish(0i32) }
+    0u64
+}
+
+// Channel 0 is the clockless fixture. Channel 1 reports whole kHz;
+// reject a stopped or sub-kHz clock instead of reporting it as absent.
+@overflow(wrap)
+priv fn sample(channel: u8, pc: u8, hz: i32) -> u64 {
+    if channel == 0u8 && pc == 0u8 { return bk.finish(0i32) }
+    if channel != 1u8 { return 0u64 }
+    if pc == 0u8 { return bk.clock_rate(1u8) }
+    if pc != 1u8 { return 0u64 }
+    if hz < 1000i32 { return bk.fail_errno(34u16) } // ERANGE
+    bk.finish(hz / 1000i32)
+}
+
+@c_fn("bk_platform_work_step_v1", signal_safe: true)
+pub fn bk_platform_work_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 4u8 { return 0u64 }
+    if bk.flags(event) != 0u8 || bk.saved(event) != 0u16 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.entry(event) == 1u8 && bk.channel(event) == 0u8 {
+        return probe(bk.pc(event), bk.result(reply))
+    }
+    if bk.entry(event) == 3u8 {
+        return sample(bk.channel(event), bk.pc(event), bk.result(reply))
+    }
+    0u64
+}

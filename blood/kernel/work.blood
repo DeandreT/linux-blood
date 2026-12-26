@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// One driver-bound delayed work item. Zero requests immediate queueing.
+pub fn queue_delayed_work(delay_ms: u16, resume: u8) -> u64 {
+    request(0x80u8, 9u8, resume, 0u16, delay_ms.to_u32())
+}

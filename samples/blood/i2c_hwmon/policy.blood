@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_i2c_hwmon
+
+// Fixture register zero contains signed whole degrees Celsius.
+@overflow(wrap)
+fn temperature(reply: u64) -> u64 {
+    let raw = bk.smbus_byte_result(reply)
+    if raw < 0i32 { return bk.fail_errno((0i32 - raw).to_u16()) }
+    if raw >= 128i32 { return bk.finish((raw - 256i32) * 1000i32) }
+    bk.finish(raw * 1000i32)
+}
+
+@c_fn("bk_i2c_hwmon_step_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_i2c_hwmon_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 2u8 ||
+        bk.channel(event) != 0u8 || bk.saved(event) != 0u16 || bk.flags(event) != 0u8 {
+        return 0u64
+    }
+
+    let entry = bk.entry(event)
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if entry == 1u8 { return bk.publish_temp(1u8) }
+        if entry == 2u8 { return bk.smbus_read_byte(0u8, 1u8) }
+    }
+    if bk.pc(event) == 1u8 {
+        if entry == 1u8 {
+            let status = bk.hwmon_publish_result(reply)
+            if status < 0i32 { return bk.fail_errno((0i32 - status).to_u16()) }
+            return bk.finish(0i32)
+        }
+        if entry == 2u8 { return temperature(reply) }
+    }
+    0u64
+}

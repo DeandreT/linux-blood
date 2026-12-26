@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_usb_meter
+
+// Entry 0x80 reads channel zero in microvolts. Status is version:8, ready:8.
+@c_fn("bk_usb_meter_step_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_usb_meter_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.entry(event) != 0x80u8 ||
+        bk.bus(event) != 3u8 || bk.channel(event) != 0u8 ||
+        bk.saved(event) != 0u16 || bk.flags(event) != 0u8 {
+        return bk.fail_errno(71u16) // EPROTO
+    }
+    let phase = bk.pc(event)
+    if phase == 0u8 && reply == 0u64 {
+        return bk.usb_control_read_le16(1u8)
+    }
+    if bk.previous_role(reply) != 6u8 || (reply & 0x0000ffff00000000u64) != 0u64 {
+        return bk.fail_errno(71u16)
+    }
+    if phase == 1u8 && bk.previous_op(reply) == 0x50u8 {
+        if bk.failed(reply) { return bk.propagate(reply) }
+        let status = bk.result(reply)
+        if status == 0x0100i32 { return bk.fail_errno(11u16) } // EAGAIN
+        if status != 0x0101i32 { return bk.fail_errno(71u16) }
+        return bk.usb_bulk_read_le16(2u8)
+    }
+    if phase == 2u8 && bk.previous_op(reply) == 0x51u8 {
+        if bk.failed(reply) { return bk.propagate(reply) }
+        let code = bk.result(reply)
+        if code > 4095i32 { return bk.fail_errno(34u16) } // ERANGE
+        bk.finish(code * 1250i32)
+    } else {
+        bk.fail_errno(71u16)
+    }
+}

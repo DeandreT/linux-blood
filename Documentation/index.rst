@@ -62,6 +62,7 @@ Various other manuals with useful information for all kernel developers.
    Tracing <trace/index>
    Fault injection <fault-injection/index>
    Livepatching <livepatch/index>
+   Blood <blood/index>
    Rust <rust/index>
 
 

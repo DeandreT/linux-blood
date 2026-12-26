@@ -2254,6 +2254,20 @@ config PROFILING
 	  Say Y here to enable the extended profiling support mechanisms used
 	  by profilers.
 
+config BLOOD
+	bool "Blood support (EXPERIMENTAL)"
+	depends on X86_64 && CC_IS_CLANG && AS_IS_LLVM && LD_IS_LLD
+	depends on !LTO && !CFI && !X86_KERNEL_IBT && !CALL_PADDING
+	depends on !MITIGATION_RETHUNK && !MITIGATION_SLS
+	depends on !KASAN && !KMSAN && !KCSAN && !UBSAN && !KCOV
+	help
+	  Allow kernel components to use freestanding Blood functions with
+	  a C calling convention. Only the x86-64 LLVM build is supported.
+	  Pass BLOODC=/absolute/path/to/blood for Blood 0.0.23 when building
+	  a component that uses Blood.
+
+	  If unsure, say N.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

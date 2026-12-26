@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_minimal
+
+/// Activate at 70, release at 30 and normalize the previous state in between.
+@c_fn("blood_hysteresis", signal_safe: true)
+pub fn blood_hysteresis(active: u32, level: u32) -> u32 {
+    if level >= 70 { return 1 }
+    if level <= 30 { return 0 }
+    if active != 0 { 1 } else { 0 }
+}

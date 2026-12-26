@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// The binding fixes the vendor request, interface and bulk IN endpoint.
+// Both operations return a little-endian word decoded to a nonnegative i32.
+pub fn usb_control_read_le16(resume: u8) -> u64 {
+    request(0x50u8, 6u8, resume, 0u16, 0u32)
+}
+
+pub fn usb_bulk_read_le16(resume: u8) -> u64 {
+    request(0x51u8, 6u8, resume, 0u16, 0u32)
+}

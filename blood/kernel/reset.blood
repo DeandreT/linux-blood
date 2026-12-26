@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// As for clocks, optional absence returns zero and presence returns one.
+pub fn reset_get_exclusive(resume: u8) -> u64 {
+    request(0x70u8, 8u8, resume, 0u16, 0u32)
+}
+
+pub fn reset_get_optional_exclusive(resume: u8) -> u64 {
+    request(0x70u8, 8u8, resume, 0u16, 1u32)
+}
+
+// C owns the matching assertion during rollback or teardown.
+pub fn reset_deassert(resume: u8) -> u64 {
+    request(0x71u8, 8u8, resume, 0u16, 0u32)
+}

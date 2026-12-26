@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+/// Complete a publish_temp request. Only a unit result or errno is valid.
+pub fn hwmon_publish_result(reply: u64) -> i32 {
+    if previous_op(reply) != 0x40u8 || previous_role(reply) != 5u8 ||
+        (reply >> 32u64).to_u16() != 0u16 {
+        return -71i32 // EPROTO
+    }
+    let value = result(reply)
+    if value > 0i32 || value < -4095i32 { return -71i32 }
+    value
+}
