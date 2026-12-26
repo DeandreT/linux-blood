@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_pair
+
+@c_fn("bk_pair_step_v1", signal_safe: true)
+pub fn bk_pair_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.pages_event(event, 0u8) == false { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    if pc == 0u8 { return bk.page_pair() }
+    if pc == 1u8 {
+        if bk.result(reply) != 2i32 { return bk.fail_errno(71u16) }
+        return bk.page_node(0u8)
+    }
+    if pc == 2u8 { return bk.page_node(1u8) }
+    if pc == 3u8 { return bk.page_copy(0u8, 252u8, 4u8) }
+    if pc == 4u8 { return bk.page_zero(253u8, 2u8) }
+    if pc == 5u8 { return bk.page_read(255u8) }
+    if pc == 6u8 {
+        if bk.result(reply) != 68i32 { return bk.fail_errno(5u16) }
+        return bk.page_release_pair()
+    }
+    if pc == 7u8 { return bk.finish(0i32) }
+    0u64
+}

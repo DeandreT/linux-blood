@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "bk_tasks"
+    src: "."
+    caps: []
+    deps: [Dep { name: "bk", caps: [] }]
+    ffi: Ffi { symbols: ["bk_tasks_v1"] }
+}

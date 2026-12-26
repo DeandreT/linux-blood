@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn execution_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || bus(event) != 0x9fu8 || entry(event) != 0x9fu8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 || pc(event) > 7u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 31u8 && previous_op(reply) >= 0xf0u8 &&
+        previous_op(reply) <= 0xfbu8 && (reply >> 32u64).to_u16() == 0u16 &&
+        result(reply) >= -4095i32 && result(reply) <= 8388607i32
+}
+
+// Mutations affect only the invocation's private clone.
+pub fn cpu_here(next: u8) -> u64 { request(0xf0u8, 31u8, next, 0u16, 0u32) }
+pub fn cpu_contains_here(next: u8) -> u64 { request(0xf1u8, 31u8, next, 0u16, 0u32) }
+pub fn cpu_remove_here(next: u8) -> u64 { request(0xf2u8, 31u8, next, 0u16, 0u32) }
+pub fn cpu_restore_here(next: u8) -> u64 { request(0xf3u8, 31u8, next, 0u16, 0u32) }
+pub fn cpu_relax_count(count: u8, next: u8) -> u64 {
+    if count == 0u8 || count > 64u8 { return 0u64 }
+    request(0xf4u8, 31u8, next, 0u16, count.to_u32())
+}
+pub fn cpu_count(next: u8) -> u64 { request(0xf5u8, 31u8, next, 0u16, 0u32) }
+pub fn cpu_contains(id: u16, next: u8) -> u64 {
+    request(0xf6u8, 31u8, next, 0u16, id.to_u32())
+}
+
+// Only the executing synthetic kthread and one retained, unstarted peer.
+pub fn task_self_pid(next: u8) -> u64 { request(0xf7u8, 31u8, next, 0u16, 0u32) }
+pub fn task_self_tgid(next: u8) -> u64 { request(0xf8u8, 31u8, next, 0u16, 0u32) }
+pub fn task_pending(next: u8) -> u64 { request(0xf9u8, 31u8, next, 0u16, 0u32) }
+pub fn task_reschedule(next: u8) -> u64 { request(0xfau8, 31u8, next, 0u16, 0u32) }
+pub fn task_wake_peer(next: u8) -> u64 { request(0xfbu8, 31u8, next, 0u16, 0u32) }

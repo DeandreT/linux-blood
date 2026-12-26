@@ -288,3 +288,22 @@ const struct soc_device_attribute *soc_device_match(
 	return NULL;
 }
 EXPORT_SYMBOL_GPL(soc_device_match);
+
+#ifdef CONFIG_SAMPLE_BLOOD_FW_KUNIT_TEST
+#include <linux/blood/firmware.h>
+
+static int bk_fw_soc_occupied(struct device *dev, void *unused)
+{
+	return -EBUSY;
+}
+
+/* No early-registration side effect. Only the isolated fixture uses this bus. */
+int bk_fw_soc_ready(void)
+{
+	if (!soc_bus_registered)
+		return -ENODEV;
+	if (early_soc_dev_attr)
+		return -EBUSY;
+	return bus_for_each_dev(&soc_bus_type, NULL, NULL, bk_fw_soc_occupied);
+}
+#endif

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_identity
+
+@c_fn("bk_identity_step_v1", signal_safe: true)
+pub fn bk_identity_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fw_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    let value = bk.result(reply)
+    if ch == 4u8 || ch == 5u8 || ch == 6u8 {
+        if pc == 0u8 {
+            if ch == 4u8 { return bk.fw_quiet(1u8) }
+            if ch == 5u8 { return bk.fw_into(8u8, 1u8) }
+            return bk.fw_into(7u8, 1u8)
+        }
+        if pc == 1u8 {
+            if value != 8i32 { return bk.fail_errno(74u16) }
+            return bk.fw_byte(7u8, 2u8)
+        }
+        if pc == 2u8 { return bk.finish(value) }
+    }
+    if ch != 7u8 { return 0u64 }
+    if pc == 0u8 { return bk.fw_model(1u8) }
+    if pc == 1u8 {
+        if value != 1i32 { return bk.fail_errno(19u16) }
+        return bk.fw_into(16u8, 2u8)
+    }
+    if pc == 2u8 {
+        if value != 8i32 { return bk.fail_errno(74u16) }
+        return bk.fw_byte(3u8, 3u8)
+    }
+    if pc == 3u8 {
+        if value != 2i32 { return bk.fail_errno(19u16) }
+        return bk.soc_publish(4u8)
+    }
+    if pc == 4u8 { return bk.finish(value) }
+    0u64
+}

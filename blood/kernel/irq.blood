@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn irq_event(event: u64) -> bool {
+    version(event) == 1u8 && entry(event) == 0x98u8 && bus(event) == 0x98u8 &&
+        flags(event) == 0u8 && saved(event) == 0u16 && channel(event) <= 3u8
+}
+
+pub fn irq_urgent(event: u64) -> bool { channel(event) == 2u8 }
+pub fn irq_in_thread(event: u64) -> bool { channel(event) == 3u8 }
+pub fn irq_handled() -> u64 { request(0xf0u8, 24u8, 1u8, 0u16, 0u32) }
+pub fn irq_wake_thread() -> u64 { request(0xf1u8, 24u8, 1u8, 0u16, 0u32) }
+pub fn irq_thread_done() -> u64 { request(0xf2u8, 24u8, 1u8, 0u16, 0u32) }
+
+pub fn irq_accepted(reply: u64) -> bool {
+    let op = previous_op(reply)
+    op >= 0xf0u8 && op <= 0xf2u8 && previous_role(reply) == 24u8 &&
+        (reply >> 32u64).to_u16() == 0u16 && result(reply) == 0i32
+}

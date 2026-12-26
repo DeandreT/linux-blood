@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_dma_frames
+
+// Mark the last byte in the second page and inspect the mapped extent.
+fn frame(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 { return bk.dma_allocate(4160u16, 1u8) }
+    if pc == 1u8 { return bk.dma_write_byte(4159u16, 93u8, 2u8) }
+    if pc == 2u8 { return bk.dma_map_pages(false, 3u8) }
+    if pc == 3u8 { return bk.dma_segment_size(0u8, 4u8) }
+    if pc == 4u8 && bk.dma_segment_bytes(reply) > 0i32 { return bk.dma_for_cpu(false, 5u8) }
+    if pc == 5u8 { return bk.dma_read_byte(4159u16, 6u8) }
+    if pc == 6u8 { return bk.finish(bk.dma_byte(reply)) }
+    0u64
+}
+
+// Reuse a bidirectional mapping after a CPU update.
+fn update(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 { return bk.dma_allocate(64u16, 1u8) }
+    if pc == 1u8 { return bk.dma_map_pages(true, 2u8) }
+    if pc == 2u8 { return bk.dma_for_cpu(true, 3u8) }
+    if pc == 3u8 { return bk.dma_write_byte(63u16, 37u8, 4u8) }
+    if pc == 4u8 { return bk.dma_for_device(true, 5u8) }
+    if pc == 5u8 { return bk.dma_for_cpu(true, 6u8) }
+    if pc == 6u8 { return bk.dma_read_byte(63u16, 7u8) }
+    if pc == 7u8 { return bk.finish(bk.dma_byte(reply)) }
+    0u64
+}
+
+@c_fn("bk_dma_frames_v1", signal_safe: true)
+pub fn bk_dma_frames_v1(event: u64, reply: u64) -> u64 {
+    if !bk.dma_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.channel(event) == 0u8 { return frame(bk.pc(event), reply) }
+    if bk.channel(event) == 1u8 { return update(bk.pc(event), reply) }
+    0u64
+}

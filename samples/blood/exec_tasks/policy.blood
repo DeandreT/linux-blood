@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_tasks
+
+@c_fn("bk_tasks_v1", signal_safe: true)
+pub fn bk_tasks_v1(event: u64, reply: u64) -> u64 {
+    if !bk.execution_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    let ch = bk.channel(event)
+    let value = bk.result(reply)
+    if ch == 5u8 {
+        if pc == 0u8 { return bk.task_pending(1u8) }
+        return bk.finish(value)
+    }
+    if ch != 3u8 && ch != 4u8 { return 0u64 }
+    if pc == 0u8 { return bk.task_self_pid(1u8) }
+    if pc == 1u8 {
+        if value <= 0i32 { return bk.fail_errno(3u16) }
+        return bk.task_self_tgid(2u8)
+    }
+    if pc == 2u8 {
+        if value <= 0i32 { return bk.fail_errno(3u16) }
+        return bk.task_reschedule(3u8)
+    }
+    if pc == 3u8 { return bk.task_pending(4u8) }
+    if pc == 4u8 {
+        if value != 0i32 { return bk.fail_errno(4u16) }
+        return bk.task_wake_peer(5u8)
+    }
+    if pc == 5u8 {
+        if ch == 4u8 { return bk.fail_errno(125u16) }
+        return bk.finish(value)
+    }
+    0u64
+}

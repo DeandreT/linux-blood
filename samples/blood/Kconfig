@@ -273,4 +273,63 @@ config SAMPLE_BLOOD_CONTROL_CONFIG_KUNIT_TEST
 
 	  If unsure, say N.
 
+source "samples/blood/foundations/Kconfig"
+
+config SAMPLE_BLOOD_PAGES_KUNIT_TEST
+	bool "Blood private page and address-space tests"
+	depends on BLOOD && X86_64 && MMU && KUNIT=y
+	help
+	  Only for isolated synthetic test guests. Uses fresh pages and
+	  an unattached mm. Never enable on a host or production guest.
+
+config SAMPLE_BLOOD_INTERRUPTS_KUNIT_TEST
+	bool "KUnit tests for Blood guest IRQ and DMA services"
+	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_IRQ && BLOOD_GUEST_DMA
+	help
+	  Link two Blood-only consumers and a common guest-only fixture.
+	  Do not use with passthrough devices or host-backed test inputs.
+
+config SAMPLE_BLOOD_FW_KUNIT_TEST
+	bool "Blood synthetic firmware and SoC tests (isolated guest only)"
+	depends on KUNIT=y && X86_64 && SYSFS && FW_LOADER=y
+	depends on !FW_LOADER_USER_HELPER && !DEBUG_TEST_DRIVER_REMOVE
+	depends on !DEBUG_KOBJECT_RELEASE && EXTRA_FIRMWARE = ""
+	select SOC_BUS
+	help
+	  Embed a synthetic eight-byte firmware image and test two scalar
+	  policies against software nodes and a private platform device.
+	  Use only in a disposable guest with an otherwise unused SoC bus.
+	  The fixture temporarily registers a globally visible SoC device.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_LOGGING_KUNIT_TEST
+	tristate "KUnit tests for typed Blood messages and trace events"
+	depends on KUNIT
+	help
+	  Test two scalar policies with public synthetic samples. Enable
+	  PRINTK and TRACEPOINTS for full observation. The disabled paths
+	  have separate cases. Lifecycle events belong to the fixture only.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_POWER_KUNIT_TEST
+	bool "Blood synthetic power providers and policy tests"
+	depends on BLOOD_POWER && SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	help
+	  Register synthetic platform devices in an isolated disposable TCG guest.
+	  Exercise two independent policies against in-memory providers.
+
+config SAMPLE_BLOOD_EXECUTION_KUNIT_TEST
+	bool "Blood guest CPU and owned kthread tests"
+	depends on BLOOD_TCG_FIXTURES && KUNIT=y && SAMPLES && X86_64
+	depends on PID_NS && PREEMPT_COUNT && !PREEMPT_RT
+	help
+	  Exercise scoped CPU observations and reference lifetimes in private
+	  kernel threads. Use only in a disposable isolated QEMU TCG guest.
+	  No host inputs, devices or userspace interface are needed.
+
+	  If unsure, say N.
+
 endif # BLOOD

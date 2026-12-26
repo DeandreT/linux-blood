@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_irq_events
+
+// Only urgent events require the second callback.
+@c_fn("bk_irq_events_v1", signal_safe: true)
+pub fn bk_irq_events_v1(event: u64, reply: u64) -> u64 {
+    if !bk.irq_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if bk.irq_in_thread(event) { return bk.irq_thread_done() }
+        if bk.irq_urgent(event) { return bk.irq_wake_thread() }
+        return bk.irq_handled()
+    }
+    if bk.pc(event) == 1u8 && bk.irq_accepted(reply) { return bk.finish(0i32) }
+    0u64
+}

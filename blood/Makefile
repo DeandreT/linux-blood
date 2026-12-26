@@ -5,3 +5,6 @@ obj-$(CONFIG_BLOOD_SYNC) += sync.o
 obj-$(CONFIG_BLOOD_SOFTWARE_DEVICES) += blood_devices.o
 obj-$(CONFIG_BLOOD_TIMING) += timing.o
 obj-$(CONFIG_BLOOD_COLLECTIONS) += collections.o
+obj-$(CONFIG_BLOOD_GUEST_IRQ) += blood_irq.o
+obj-$(CONFIG_BLOOD_GUEST_DMA) += blood_dma.o
+obj-$(CONFIG_BLOOD_POWER) += power.o

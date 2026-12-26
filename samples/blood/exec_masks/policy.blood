@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_masks
+
+@c_fn("bk_masks_v1", signal_safe: true)
+pub fn bk_masks_v1(event: u64, reply: u64) -> u64 {
+    if !bk.execution_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    let ch = bk.channel(event)
+    let value = bk.result(reply)
+    if ch == 2u8 {
+        if pc == 0u8 { return bk.cpu_contains(65535u16, 1u8) }
+        return bk.finish(value)
+    }
+    if ch != 1u8 { return 0u64 }
+    if pc == 0u8 { return bk.cpu_here(1u8) }
+    if pc == 1u8 {
+        if value > 65535i32 { return bk.fail_errno(34u16) }
+        return bk.cpu_contains(value.to_u16(), 2u8)
+    }
+    if pc == 2u8 {
+        if value != 1i32 { return bk.fail_errno(19u16) }
+        return bk.cpu_remove_here(3u8)
+    }
+    if pc == 3u8 { return bk.cpu_contains_here(4u8) }
+    if pc == 4u8 {
+        if value != 0i32 { return bk.fail_errno(5u16) }
+        return bk.cpu_restore_here(5u8)
+    }
+    if pc == 5u8 { return bk.cpu_relax_count(64u8, 6u8) }
+    if pc == 6u8 { return bk.cpu_count(7u8) }
+    if value == 0i32 { return bk.fail_errno(19u16) }
+    bk.finish(value)
+}

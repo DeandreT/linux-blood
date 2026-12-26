@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn dma_event(event: u64) -> bool {
+    version(event) == 1u8 && entry(event) == 0x98u8 && bus(event) == 0x98u8 &&
+        saved(event) == 0u16 && flags(event) == 0u8
+}
+
+pub fn dma_allocate(size: u16, resume: u8) -> u64 {
+    request(0xf3u8, 24u8, resume, 0u16, size.to_u32())
+}
+pub fn dma_write_byte(offset: u16, value: u8, resume: u8) -> u64 {
+    request(0xf4u8, 24u8, resume, 0u16, (offset.to_u32() << 8u32) | value.to_u32())
+}
+fn dma_direction(bidirectional: bool) -> u32 {
+    if bidirectional { return 2u32 }
+    1u32
+}
+pub fn dma_map_pages(bidirectional: bool, resume: u8) -> u64 {
+    request(0xf5u8, 24u8, resume, 0u16, dma_direction(bidirectional))
+}
+pub fn dma_for_cpu(bidirectional: bool, resume: u8) -> u64 {
+    request(0xf6u8, 24u8, resume, 0u16, dma_direction(bidirectional))
+}
+pub fn dma_for_device(bidirectional: bool, resume: u8) -> u64 {
+    request(0xf7u8, 24u8, resume, 0u16, dma_direction(bidirectional))
+}
+pub fn dma_read_byte(offset: u16, resume: u8) -> u64 {
+    request(0xf8u8, 24u8, resume, 0u16, offset.to_u32())
+}
+pub fn dma_segment_size(index: u8, resume: u8) -> u64 {
+    request(0xf9u8, 24u8, resume, 0u16, index.to_u32())
+}
+pub fn dma_byte(reply: u64) -> i32 {
+    if (reply >> 8u64) != 0xf8180000000000u64 { return -71i32 }
+    result(reply)
+}
+pub fn dma_segment_bytes(reply: u64) -> i32 {
+    if previous_op(reply) != 0xf9u8 || previous_role(reply) != 24u8 ||
+        (reply >> 32u64).to_u16() != 0u16 || result(reply) <= 0i32 ||
+        result(reply) > 8192i32 { return -71i32 }
+    result(reply)
+}

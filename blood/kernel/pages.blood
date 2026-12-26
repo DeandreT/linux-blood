@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn pages_event(event: u64, scope: u8) -> bool {
+    version(event) == 1u8 && entry(event) == 0x97u8 && bus(event) == 0x97u8 &&
+        channel(event) == scope && scope <= 1u8 && saved(event) == 0u16 && flags(event) == 0u8
+}
+
+// The trusted borrow walk returns the count of the complete pair.
+pub fn page_pair() -> u64 { request(0xf0u8, 23u8, 1u8, 0u16, 0u32) }
+pub fn page_node(index: u8) -> u64 {
+    if index == 0u8 { return request(0xf1u8, 23u8, 2u8, 0u16, 0u32) }
+    if index == 1u8 { return request(0xf2u8, 23u8, 3u8, 0u16, 1u32) }
+    0u64
+}
+
+// Copy between distinct pages in their first 256 bytes.
+pub fn page_copy(src: u8, dst: u8, count: u8) -> u64 {
+    if count == 0u8 || count > 32u8 { return 0u64 }
+    let span = (src.to_u32() << 16u32) | (dst.to_u32() << 8u32) | count.to_u32()
+    request(0xf3u8, 23u8, 4u8, 0u16, span)
+}
+pub fn page_zero(offset: u8, count: u8) -> u64 {
+    if count == 0u8 || count > 32u8 { return 0u64 }
+    request(0xf4u8, 23u8, 5u8, 0u16, (offset.to_u32() << 8u32) | count.to_u32())
+}
+pub fn page_read(offset: u8) -> u64 {
+    request(0xf5u8, 23u8, 6u8, 0u16, offset.to_u32())
+}
+pub fn page_release_pair() -> u64 { request(0xf6u8, 23u8, 7u8, 0u16, 0u32) }
+
+pub fn mm_private() -> u64 { request(0xf7u8, 23u8, 1u8, 0u16, 0u32) }
+pub fn mm_live_user() -> u64 { request(0xf8u8, 23u8, 2u8, 0u16, 0u32) }
+pub fn mm_read_only() -> u64 { request(0xf9u8, 23u8, 3u8, 0u16, 1u32) }
+// Return the number of validated VMAs in the single private page range.
+pub fn mm_view(try_rcu: bool) -> u64 {
+    if try_rcu { return request(0xfau8, 23u8, 4u8, 0u16, 1u32) }
+    request(0xfau8, 23u8, 4u8, 0u16, 0u32)
+}
+pub fn mm_insert_owned() -> u64 { request(0xfbu8, 23u8, 5u8, 0u16, 0u32) }
+pub fn mm_zap_owned() -> u64 { request(0xfcu8, 23u8, 6u8, 0u16, 0u32) }
+pub fn mm_release(deferred: bool) -> u64 {
+    if deferred { return request(0xfdu8, 23u8, 7u8, 0u16, 1u32) }
+    request(0xfdu8, 23u8, 7u8, 0u16, 0u32)
+}

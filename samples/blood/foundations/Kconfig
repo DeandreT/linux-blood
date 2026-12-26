@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SAMPLE_BLOOD_FOUNDATIONS
+	tristate "Blood module-owned number records"
+	depends on BLOOD && 64BIT
+	help
+	  Initialize pinned state from read-only parameters and a Blood policy.
+	  Build as blood_numbers.ko or link into the kernel.
+
+config SAMPLE_BLOOD_FOUNDATIONS_KUNIT_TEST
+	bool "Test Blood module initialization and rollback"
+	depends on KUNIT=y && SAMPLE_BLOOD_FOUNDATIONS=y
+	help
+	  Exercise separate synthetic owners with the same generated Blood entry.

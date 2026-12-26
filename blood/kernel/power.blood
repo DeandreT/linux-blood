@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn power_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0x9bu8 || bus(event) != 0x9bu8 ||
+        flags(event) != 0u8 { return false }
+    if pc(event) == 0u8 { return saved(event) == 0u16 && reply == 0u64 }
+    pc(event) <= 7u8 && saved(event) <= 3u16 && previous_role(reply) == 27u8 &&
+        previous_op(reply) >= 0xf0u8 && (reply >> 32u64).to_u16() == 0u16
+}
+
+pub fn power_clk_required(pc: u8) -> u64 { request(0xf0u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_clk_optional(pc: u8) -> u64 { request(0xf0u8, 27u8, pc, 1u16, 0u32) }
+pub fn power_clk_prepare(pc: u8) -> u64 { request(0xf1u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_clk_enable(pc: u8) -> u64 { request(0xf1u8, 27u8, pc, 1u16, 0u32) }
+pub fn power_clk_prepare_enable(pc: u8) -> u64 { request(0xf1u8, 27u8, pc, 2u16, 0u32) }
+pub fn power_clk_stop(pc: u8) -> u64 { request(0xf1u8, 27u8, pc, 3u16, 0u32) }
+pub fn power_clk_rate(pc: u8) -> u64 { request(0xf2u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_clk_set_hz(hz: u32, pc: u8) -> u64 {
+    if hz != 1000000u32 && hz != 2000000u32 && hz != 3000000u32 { return 0u64 }
+    request(0xf2u8, 27u8, pc, 1u16, hz)
+}
+pub fn power_clk_disable(pc: u8) -> u64 { request(0xf2u8, 27u8, pc, 2u16, 0u32) }
+pub fn power_clk_unprepare(pc: u8) -> u64 { request(0xf2u8, 27u8, pc, 3u16, 0u32) }
+pub fn power_clk_put(pc: u8) -> u64 { request(0xf3u8, 27u8, pc, 0u16, 0u32) }
+
+pub fn power_rail_required(pc: u8) -> u64 { request(0xf4u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_rail_optional(pc: u8) -> u64 { request(0xf4u8, 27u8, pc, 1u16, 0u32) }
+pub fn power_rail_managed_on(pc: u8) -> u64 { request(0xf4u8, 27u8, pc, 2u16, 0u32) }
+pub fn power_rail_uv(pc: u8) -> u64 { request(0xf5u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_rail_set_uv(uv: u32, pc: u8) -> u64 {
+    if uv != 800000u32 && uv != 900000u32 && uv != 1000000u32 { return 0u64 }
+    request(0xf5u8, 27u8, pc, 1u16, uv)
+}
+pub fn power_rail_enable(pc: u8) -> u64 { request(0xf6u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_rail_disable(pc: u8) -> u64 { request(0xf6u8, 27u8, pc, 1u16, 0u32) }
+pub fn power_rail_put(pc: u8) -> u64 { request(0xf7u8, 27u8, pc, 0u16, 0u32) }
+
+pub fn power_opp_configure(pc: u8) -> u64 { request(0xf8u8, 27u8, pc, 0u16, 0u32) }
+pub fn power_opp_add(slot: u8, pc: u8) -> u64 {
+    if slot > 2u8 { return 0u64 }
+    request(0xf9u8, 27u8, pc, 0u16, slot.to_u32())
+}
+pub fn power_opp_exact(hz: u32, pc: u8) -> u64 { request(0xfau8, 27u8, pc, 0u16, hz) }
+pub fn power_opp_floor(hz: u32, pc: u8) -> u64 { request(0xfau8, 27u8, pc, 1u16, hz) }
+pub fn power_opp_ceil(hz: u32, pc: u8) -> u64 { request(0xfau8, 27u8, pc, 2u16, hz) }
+pub fn power_opp_clear(pc: u8) -> u64 { request(0xfbu8, 27u8, pc, 0u16, 0u32) }
+
+pub fn power_pwm_get(pc: u8) -> u64 { request(0xfcu8, 27u8, pc, 0u16, 0u32) }
+pub fn power_pwm_round_ns(period: u16, duty: u16, pc: u8) -> u64 {
+    if period < 100u16 || period > 4095u16 || duty > period { return 0u64 }
+    request(0xfdu8, 27u8, pc, 0u16, (period.to_u32() << 12u32) | duty.to_u32())
+}
+pub fn power_pwm_apply(pc: u8) -> u64 { request(0xfeu8, 27u8, pc, 0u16, 0u32) }
+pub fn power_pwm_apply_atomic(pc: u8) -> u64 { request(0xfeu8, 27u8, pc, 1u16, 0u32) }
+pub fn power_pwm_duty_ns(pc: u8) -> u64 { request(0xfeu8, 27u8, pc, 2u16, 0u32) }
+pub fn power_pwm_put(pc: u8) -> u64 { request(0xffu8, 27u8, pc, 0u16, 0u32) }

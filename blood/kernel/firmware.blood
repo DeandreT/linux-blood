@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn fw_enabled(next: u8) -> u64 { request(0xf0u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_model(next: u8) -> u64 { request(0xf1u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_rate(next: u8) -> u64 { request(0xf2u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_level_count(next: u8) -> u64 { request(0xf3u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_level(index: u8, next: u8) -> u64 {
+    if index >= 4u8 { return 0u64 }
+    request(0xf4u8, 25u8, next, 0u16, index.to_u32())
+}
+pub fn fw_child_id(next: u8) -> u64 { request(0xf5u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_link_arg(index: u8, next: u8) -> u64 {
+    if index >= 2u8 { return 0u64 }
+    request(0xf6u8, 25u8, next, 0u16, index.to_u32())
+}
+pub fn fw_normal(next: u8) -> u64 { request(0xf7u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_quiet(next: u8) -> u64 { request(0xf8u8, 25u8, next, 0u16, 0u32) }
+pub fn fw_into(capacity: u8, next: u8) -> u64 {
+    if capacity == 0u8 || capacity > 16u8 { return 0u64 }
+    request(0xf9u8, 25u8, next, 0u16, capacity.to_u32())
+}
+pub fn fw_byte(index: u8, next: u8) -> u64 {
+    if index >= 16u8 { return 0u64 }
+    request(0xfau8, 25u8, next, 0u16, index.to_u32())
+}
+pub fn soc_publish(next: u8) -> u64 { request(0xfbu8, 25u8, next, 0u16, 0u32) }
+
+pub fn fw_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0x99u8 || bus(event) != 0x99u8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 || pc(event) > 7u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 25u8 && previous_op(reply) >= 0xf0u8 &&
+        previous_op(reply) <= 0xfbu8 && (reply >> 32u64).to_u16() == 0u16 &&
+        result(reply) >= -4095i32 && result(reply) <= 8388607i32
+}

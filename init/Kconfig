@@ -2308,6 +2308,40 @@ config BLOOD_COLLECTIONS
 	  XArray storage to synchronous, built-in Blood policy callers.
 	  Updates commit only after a successful terminal decision.
 
+config BLOOD_TCG_FIXTURES
+	bool "Permit isolated headless QEMU TCG Blood fixtures"
+	depends on BLOOD=y && KUNIT=y && X86_64 && HYPERVISOR_GUEST
+	help
+	  Enable only in an isolated, disposable QEMU software TCG guest.
+	  No host storage, shared filesystem, passthrough or external inputs.
+	  Requires the hypervisor feature and primary TCG CPUID signature.
+
+config BLOOD_GUEST_IRQ
+	bool "Blood simulated guest interrupts"
+	depends on BLOOD=y && KUNIT=y && X86_64 && X86_LOCAL_APIC
+	depends on BLOOD_TCG_FIXTURES && !PREEMPT_RT
+	select IRQ_SIM
+	help
+	  For isolated TCG test guests only. Register a private simulated
+	  interrupt line with hard or hard plus threaded callbacks.
+
+config BLOOD_GUEST_DMA
+	bool "Blood synthetic guest DMA buffers"
+	depends on BLOOD=y && KUNIT=y && X86_64 && HAS_DMA
+	depends on BLOOD_TCG_FIXTURES
+	help
+	  For isolated TCG test guests only. Use a synthetic root device
+	  for coherent buffers and mapping private scatterlists.
+
+config BLOOD_POWER
+	bool "Blood scoped clock, regulator, OPP and PWM operations"
+	depends on BLOOD=y && COMMON_CLK=y && REGULATOR=y && PWM=y
+	depends on !PREEMPT_RT
+	select PM_OPP
+	help
+	  Grant a bounded set of operations on private, C-bound providers.
+	  The synchronous owner unwinds all handles before publishing a result.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

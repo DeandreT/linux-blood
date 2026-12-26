@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_numbers
+
+// Default seed=1 and amount="71" produce 72, 108, 200.
+pub fn decide(pc: u8, reply: u64) -> u64 {
+    if pc == 1u8 {
+        let seed = bk.module_result(reply, 0xf0u8)
+        if seed.error.code != 0u16 { return bk.module_fail(seed.error) }
+        let spec = definition()
+        return bk.module_parse_add(seed.value.to_u16(), spec.radix)
+    }
+    if pc == 2u8 {
+        let first = bk.module_result(reply, 0xf1u8)
+        if first.error.code != 0u16 { return bk.module_fail(first.error) }
+        return bk.module_append(0u8, first.value.to_u16())
+    }
+    if pc == 3u8 {
+        let first = bk.module_result(reply, 0xf2u8)
+        if first.error.code != 0u16 { return bk.module_fail(first.error) }
+        let second = bk.checked_add16(first.value.to_u16(), 36u16)
+        if second.error.code != 0u16 { return bk.module_fail(second.error) }
+        return bk.module_append(1u8, second.value.to_u16())
+    }
+    if pc == 4u8 {
+        let second = bk.module_result(reply, 0xf3u8)
+        if second.error.code != 0u16 { return bk.module_fail(second.error) }
+        let third = bk.checked_add16(second.value.to_u16(), 92u16)
+        if third.error.code != 0u16 { return bk.module_fail(third.error) }
+        return bk.module_append(2u8, third.value.to_u16())
+    }
+    if pc == 5u8 { return bk.module_inspect(2u8) }
+    if pc == 6u8 {
+        let selected = bk.module_result(reply, 0xf5u8)
+        if selected.error.code != 0u16 { return bk.module_fail(selected.error) }
+        return bk.module_format(selected.value.to_u16())
+    }
+    if pc == 7u8 { return bk.finish(0i32) }
+    0u64
+}

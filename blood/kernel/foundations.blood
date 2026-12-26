@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Values only. These records never cross the C boundary.
+pub struct ModuleSpec {
+    pub seed: u16,
+    pub capacity: u8,
+    pub radix: u8,
+}
+
+pub struct KernelErrno {
+    pub code: u16,
+}
+
+pub struct CheckedWord {
+    pub value: u32,
+    pub error: KernelErrno,
+}
+
+pub fn checked_word(value: u32) -> CheckedWord {
+    CheckedWord { value: value, error: KernelErrno { code: 0u16 } }
+}
+
+pub fn word_error(code: u16) -> CheckedWord {
+    if code == 0u16 || code > 4095u16 {
+        return CheckedWord { value: 0u32, error: KernelErrno { code: 71u16 } }
+    }
+    CheckedWord { value: 0u32, error: KernelErrno { code: code } }
+}
+
+pub fn module_fail(error: KernelErrno) -> u64 { fail_errno(error.code) }
+
+@overflow(wrap)
+pub fn module_result(reply: u64, op: u8) -> CheckedWord {
+    if op < 0xf0u8 || op > 0xf6u8 || previous_op(reply) != op ||
+        previous_role(reply) != 22u8 || (reply >> 32u64).to_u16() != 0u16 {
+        return word_error(71u16)
+    }
+    let n = result(reply)
+    if n < -4095i32 || n > 65535i32 { return word_error(71u16) }
+    if n < 0i32 { return word_error((0i32 - n).to_u16()) }
+    checked_word(n.to_u32())
+}
+
+pub fn checked_u16(value: u64) -> CheckedWord {
+    if value > 65535u64 { return word_error(75u16) }
+    checked_word(value.to_u32())
+}
+
+@overflow(wrap)
+pub fn checked_add16(a: u16, b: u16) -> CheckedWord {
+    checked_u16(a.to_u64() + b.to_u64())
+}
+
+@overflow(wrap)
+pub fn field_mask32(low: u8, width: u8) -> CheckedWord {
+    if width == 0u8 || low.to_u16() + width.to_u16() > 32u16 {
+        return word_error(22u16)
+    }
+    let mask = (1u64 << width.to_u64()) - 1u64
+    checked_word((mask << low.to_u64()).to_u32())
+}
+
+@overflow(wrap)
+pub fn replace_field32(original: u32, low: u8, width: u8, value: u32) -> CheckedWord {
+    let mask = field_mask32(low, width)
+    if mask.error.code != 0u16 { return word_error(mask.error.code) }
+    if value > (mask.value >> low.to_u32()) { return word_error(34u16) }
+    checked_word((original & (0xffffffffu32 - mask.value)) | (value << low.to_u32()))
+}
+
+pub fn extract_field32(original: u32, low: u8, width: u8) -> CheckedWord {
+    let mask = field_mask32(low, width)
+    if mask.error.code != 0u16 { return word_error(mask.error.code) }
+    checked_word((original & mask.value) >> low.to_u32())
+}
+
+@overflow(wrap)
+pub fn align_word(value: u32, alignment: u32) -> CheckedWord {
+    let mask = alignment - 1u32
+    if alignment == 0u32 || (alignment & mask) != 0u32 { return word_error(22u16) }
+    let end = value.to_u64() + mask.to_u64()
+    if end > 0xffffffffu64 { return word_error(75u16) }
+    checked_word(end.to_u32() & (0xffffffffu32 - mask))
+}
+
+// Offsets into initialized four-byte records, never a pointer or capacity view.
+@overflow(wrap)
+pub fn record_offset(index: u32, initialized: u32) -> CheckedWord {
+    if index >= initialized { return word_error(34u16) }
+    if index > 0x3fffffffu32 { return word_error(75u16) }
+    checked_word(index << 2u32)
+}
+
+pub fn module_begin(spec: ModuleSpec) -> u64 {
+    if spec.capacity == 0u8 || spec.capacity > 32u8 ||
+        (spec.radix != 10u8 && spec.radix != 16u8) { return 0u64 }
+    let defaults = replace_field32(spec.seed.to_u32(), 16u8, 6u8, spec.capacity.to_u32())
+    if defaults.error.code != 0u16 { return module_fail(defaults.error) }
+    if spec.radix == 16u8 { return request(0xf0u8, 22u8, 1u8, 0u16, defaults.value | 0x400000u32) }
+    request(0xf0u8, 22u8, 1u8, 0u16, defaults.value)
+}
+
+// Read-only text parameter is parsed into the pinned value, without exposing storage.
+pub fn module_parse_add(seed: u16, radix: u8) -> u64 {
+    if radix != 10u8 && radix != 16u8 { return 0u64 }
+    request(0xf1u8, 22u8, 2u8, 0u16, (radix.to_u32() << 16u32) | seed.to_u32())
+}
+
+pub fn module_append(slot: u8, value: u16) -> u64 {
+    if slot == 0u8 { return request(0xf2u8, 22u8, 3u8, 0u16, value.to_u32()) }
+    if slot == 1u8 { return request(0xf3u8, 22u8, 4u8, 0u16, value.to_u32()) }
+    if slot == 2u8 { return request(0xf4u8, 22u8, 5u8, 0u16, value.to_u32()) }
+    0u64
+}
+
+pub fn module_inspect(index: u8) -> u64 {
+    if index >= 3u8 { return 0u64 }
+    request(0xf5u8, 22u8, 6u8, 0u16, index.to_u32())
+}
+
+pub fn module_format(value: u16) -> u64 {
+    request(0xf6u8, 22u8, 7u8, 0u16, value.to_u32())
+}

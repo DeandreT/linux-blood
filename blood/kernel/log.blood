@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// The caller supplies a public sample, never a string or an address.
+pub fn log_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0x9au8 && entry(event) == 0x9au8 &&
+        flags(event) == 0u8 && channel(event) <= 5u8
+}
+
+pub fn log_start(event: u64) -> bool { channel(event) == 0u8 }
+pub fn log_sample(event: u64) -> bool { channel(event) == 1u8 }
+pub fn log_error(event: u64) -> bool { channel(event) == 2u8 }
+pub fn log_condition(event: u64) -> bool { channel(event) == 3u8 }
+pub fn log_trace(event: u64) -> bool { channel(event) == 4u8 }
+pub fn log_stop(event: u64) -> bool { channel(event) == 5u8 }
+
+pub fn log_info_once(value: u16) -> u64 {
+    request(0xf0u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+pub fn log_notice_once(value: u16) -> u64 {
+    request(0xf1u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+pub fn log_info(value: u16) -> u64 {
+    request(0xf2u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+pub fn log_notice(value: u16) -> u64 {
+    request(0xf3u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+pub fn log_errno(code: u16) -> u64 {
+    if code == 0u16 || code > 4095u16 { return 0u64 }
+    request(0xf4u8, 26u8, 1u8, 0u16, code.to_u32())
+}
+pub fn log_warn_if(condition: bool) -> u64 {
+    if condition { return request(0xf5u8, 26u8, 1u8, 0u16, 1u32) }
+    request(0xf5u8, 26u8, 1u8, 0u16, 0u32)
+}
+pub fn log_event_value(value: u16) -> u64 {
+    request(0xf6u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+pub fn log_exit(value: u16) -> u64 {
+    request(0xf7u8, 26u8, 1u8, 0u16, value.to_u32())
+}
+
+pub fn log_complete(event: u64, reply: u64) -> u64 {
+    if !log_event(event) || pc(event) != 1u8 || saved(event) != 0u16 ||
+        previous_role(reply) != 26u8 || (reply & 0xffffffffffffu64) != 0u64 {
+        return 0u64
+    }
+    let op = previous_op(reply)
+    if log_start(event) && (op == 0xf0u8 || op == 0xf1u8) { return finish(0i32) }
+    if log_sample(event) && (op == 0xf2u8 || op == 0xf3u8) { return finish(0i32) }
+    if log_error(event) && op == 0xf4u8 { return finish(0i32) }
+    if log_condition(event) && op == 0xf5u8 { return finish(0i32) }
+    if log_trace(event) && op == 0xf6u8 { return finish(0i32) }
+    if log_stop(event) && op == 0xf7u8 { return finish(0i32) }
+    0u64
+}

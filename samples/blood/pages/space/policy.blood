@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_space
+
+@c_fn("bk_space_step_v1", signal_safe: true)
+pub fn bk_space_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.pages_event(event, 1u8) == false { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    if pc == 0u8 { return bk.mm_private() }
+    if pc == 1u8 { return bk.mm_live_user() }
+    if pc == 2u8 { return bk.mm_read_only() }
+    if pc == 3u8 { return bk.mm_view(true) }
+    if pc == 4u8 {
+        if bk.result(reply) != 1i32 { return bk.fail_errno(13u16) }
+        return bk.mm_insert_owned()
+    }
+    if pc == 5u8 { return bk.mm_zap_owned() }
+    if pc == 6u8 { return bk.mm_release(true) }
+    if pc == 7u8 { return bk.finish(0i32) }
+    0u64
+}

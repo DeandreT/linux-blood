@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_power_curve
+
+@c_fn("bk_curve_step_v1", signal_safe: true)
+pub fn bk_curve_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.power_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    if ch <= 4u8 {
+        if pc == 0u8 { return bk.power_opp_configure(1u8) }
+        if pc == 1u8 { return bk.power_opp_add(0u8, 2u8) }
+        if pc == 2u8 {
+            if ch == 4u8 { return bk.power_opp_add(2u8, 3u8) }
+            return bk.power_opp_add(1u8, 3u8)
+        }
+        if pc == 3u8 { return bk.power_opp_add(2u8, 4u8) }
+        if pc == 4u8 {
+            if ch == 0u8 { return bk.power_opp_floor(2400000u32, 5u8) }
+            if ch == 1u8 { return bk.power_opp_ceil(2400000u32, 5u8) }
+            if ch == 2u8 { return bk.power_opp_exact(1000000u32, 5u8) }
+            return bk.power_opp_clear(5u8)
+        }
+        return bk.finish(bk.result(reply))
+    }
+    if ch > 7u8 { return 0u64 }
+    if pc == 0u8 { return bk.power_pwm_get(1u8) }
+    if pc == 1u8 {
+        if ch == 5u8 && bk.result(reply) != 1i32 { return bk.fail_errno(22u16) }
+        return bk.power_pwm_round_ns(2037u16, 837u16, 2u8)
+    }
+    if pc == 2u8 {
+        if bk.result(reply) != 2000i32 { return bk.fail_errno(34u16) }
+        if ch == 6u8 { return bk.power_pwm_apply_atomic(3u8) }
+        return bk.power_pwm_apply(3u8)
+    }
+    if pc == 3u8 { return bk.power_pwm_duty_ns(4u8) }
+    if ch == 7u8 && pc == 4u8 { return bk.power_pwm_put(5u8) }
+    bk.finish(bk.result(reply))
+}

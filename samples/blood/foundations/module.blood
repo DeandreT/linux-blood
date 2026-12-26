@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_numbers
+
+pub fn definition() -> bk.ModuleSpec {
+    bk.ModuleSpec { seed: 1u16, capacity: 3u8, radix: 10u8 }
+}

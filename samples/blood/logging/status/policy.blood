@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_status
+
+@c_fn("bk_status_log_v1", signal_safe: true)
+pub fn bk_status_log_v1(event: u64, reply: u64) -> u64 {
+    if !bk.log_event(event) { return 0u64 }
+    if bk.pc(event) != 0u8 { return bk.log_complete(event, reply) }
+    if reply != 0u64 { return 0u64 }
+    let raw = bk.saved(event)
+    let code = raw & 15u16
+    if bk.log_start(event) { return bk.log_notice_once(code) }
+    if bk.log_sample(event) {
+        if code == 0u16 { return bk.log_info(code) }
+        return bk.log_notice(code)
+    }
+    if bk.log_error(event) {
+        if code == 0u16 { return bk.fail_errno(61u16) }
+        return bk.log_errno(11u16)
+    }
+    if bk.log_condition(event) { return bk.log_warn_if((raw & 0x8000u16) != 0u16) }
+    if bk.log_trace(event) { return bk.log_event_value(code) }
+    bk.log_exit(code)
+}

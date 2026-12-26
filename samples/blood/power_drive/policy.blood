@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_power_drive
+
+@c_fn("bk_drive_step_v1", signal_safe: true)
+pub fn bk_drive_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.power_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if ch <= 2u8 { return bk.power_clk_required(1u8) }
+        if ch == 3u8 { return bk.power_clk_optional(1u8) }
+        if ch == 4u8 || ch == 5u8 { return bk.power_rail_required(1u8) }
+        if ch == 6u8 { return bk.power_rail_optional(1u8) }
+        if ch == 7u8 { return bk.power_rail_managed_on(1u8) }
+        if ch == 8u8 { return bk.power_rail_required(1u8) }
+        return 0u64
+    }
+    if ch == 0u8 {
+        if pc == 1u8 { return bk.power_clk_set_hz(2000000u32, 2u8) }
+        if pc == 2u8 { return bk.power_clk_prepare(3u8) }
+        if pc == 3u8 { return bk.power_clk_enable(4u8) }
+        if pc == 4u8 { return bk.power_clk_rate(5u8) }
+    }
+    if ch == 1u8 {
+        if pc == 1u8 { return bk.power_clk_prepare_enable(2u8) }
+        if pc == 2u8 { return bk.power_clk_stop(3u8) }
+        if pc == 3u8 { return bk.power_clk_put(4u8) }
+    }
+    if ch == 2u8 {
+        if pc == 1u8 { return bk.power_clk_prepare(2u8) }
+        if pc == 2u8 { return bk.power_clk_enable(3u8) }
+        if pc == 3u8 { return bk.power_clk_disable(4u8) }
+        if pc == 4u8 { return bk.power_clk_unprepare(5u8) }
+        if pc == 5u8 { return bk.power_clk_put(6u8) }
+    }
+    if ch == 4u8 || ch == 5u8 || ch == 8u8 {
+        if pc == 1u8 { return bk.power_rail_set_uv(900000u32, 2u8) }
+        if pc == 2u8 { return bk.power_rail_enable(3u8) }
+        if ch == 4u8 && pc == 3u8 { return bk.power_rail_uv(4u8) }
+        if ch == 5u8 && pc == 3u8 { return bk.power_rail_disable(4u8) }
+        if ch == 5u8 && pc == 4u8 { return bk.power_rail_put(5u8) }
+        if ch == 8u8 && pc == 3u8 { return bk.power_clk_required(4u8) }
+        if ch == 8u8 && pc == 4u8 { return bk.power_clk_prepare_enable(5u8) }
+        if ch == 8u8 && pc == 5u8 { return bk.power_clk_rate(6u8) }
+    }
+    bk.finish(bk.result(reply))
+}

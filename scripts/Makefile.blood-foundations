@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: GPL-2.0-only
+clean-files += binding.stamp binding.c binding-src/entry.blood binding-src/module.blood \
+	       binding-src/package.blood binding-src/policy.blood
+
+ifneq ($(filter y m,$(blood-link)),)
+# Read the literal once, without evaluating recursive Make syntax in a name.
+# Replace each legal character with either nothing (validation) or one word
+# (length). The sentinel keeps whitespace left by validation significant.
+override bf-name := $(value blood-module)
+bf-alphabet := a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 _
+bf-map = $(if $(2),$(call bf-map,$(subst $(firstword $(2)),$(3),$(1)),$(wordlist 2,37,$(2)),$(3)),$(1))
+ifneq (x$(call bf-map,$(bf-name),$(bf-alphabet),)x,xx)
+$(error invalid blood-module characters)
+endif
+ifeq ($(filter blood_%,$(bf-name)),)
+$(error blood-module must start with blood_)
+endif
+ifeq ($(bf-name),blood_)
+$(error empty blood-module suffix)
+endif
+ifneq ($(word 32,$(call bf-map,$(bf-name),$(bf-alphabet),. )),)
+$(error blood-module exceeds 31 characters)
+endif
+obj-$(blood-link) += $(bf-name).o
+$(bf-name)-y := binding.o policy.o
+targets += binding.stamp
+
+bf-dir := $(srctree)/scripts/blood
+bf-api := $(abspath $(srctree)/blood/kernel)
+bf-members := $(sort $(wildcard $(bf-api)/*.blood))
+bf-rules := $(srctree)/scripts/Makefile.blood-foundations $(kbuild-file)
+bf-inputs := $(src)/module.blood $(src)/policy.blood $(bf-dir)/foundations.py \
+	     $(bf-dir)/register.py $(bf-rules)
+bf-render = $(PYTHON3) -B $(bf-dir)/foundations.py --name "$(bf-name)" \
+	    --source "$(src)" --output "$(obj)"
+
+quiet_cmd_bf_render = BKGEN   $@
+      cmd_bf_render = $(bf-render) && touch "$@"
+quiet_cmd_bf_verify = BKCHECK $@
+      cmd_bf_verify = $(bf-render) --verify
+define bf_generate_or_verify
+	$(if $(if-changed-cond),$(cmd_and_savecmd),$(call cmd,bf_verify))
+endef
+$(obj)/binding.stamp: $(bf-inputs) FORCE
+	$(call bf_generate_or_verify,bf_render)
+$(obj)/binding.c: $(obj)/binding.stamp
+	@:
+
+quiet_cmd_bf_policy = BLOOD   $(quiet_modtag) $@
+      cmd_bf_policy = BLOOD_SOURCES='$(call escsq,$(bf-members))' \
+	$(PYTHON3) $(bf-dir)/compile.py \
+	--blood "$(or $(filter /%,$(BLOODC)),$(error Set BLOODC to an absolute path))" \
+	--clang "$(CC)" --config "$(abspath include/config/auto.conf)" \
+	--package "$(abspath $(obj)/binding-src)" --kernel-api "$(bf-api)" \
+	--entry $(bf-name).$(bf-name)_step_v1 --symbol $(bf-name)_step_v1 \
+	--output "$@" $(cmd_objtool)
+define rule_bf_policy
+	$(call cmd_and_savecmd,bf_policy)
+	$(call cmd,gen_objtooldep)
+endef
+$(obj)/policy.o: $(obj)/binding.stamp $(bf-dir)/compile.py $(bf-members) \
+		$(bf-api)/package.blood $(filter /%,$(BLOODC)) $(bf-rules) \
+		$(shell command -v "$(CC)") include/config/auto.conf FORCE
+	$(call if_changed_rule,bf_policy)
+endif

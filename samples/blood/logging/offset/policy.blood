@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_offset
+
+@c_fn("bk_offset_log_v1", signal_safe: true)
+pub fn bk_offset_log_v1(event: u64, reply: u64) -> u64 {
+    if !bk.log_event(event) { return 0u64 }
+    if bk.pc(event) != 0u8 { return bk.log_complete(event, reply) }
+    if reply != 0u64 { return 0u64 }
+    let raw = bk.saved(event)
+    if bk.log_start(event) { return bk.log_info_once(raw) }
+    if bk.log_sample(event) {
+        if raw >= 100u16 { return bk.log_notice(raw) }
+        return bk.log_info(raw)
+    }
+    if bk.log_error(event) { return bk.log_errno(5u16) }
+    if bk.log_condition(event) { return bk.log_warn_if(raw > 100u16) }
+    if bk.log_trace(event) { return bk.log_event_value(raw & 0xffu16) }
+    bk.log_exit(raw)
+}
