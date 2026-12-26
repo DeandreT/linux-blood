@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
+/* Interpose only the two synchronous message providers in this translation unit. */
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_USB_METER_KUNIT_TEST)
+#include <linux/usb.h>
+static typeof(usb_control_msg_recv) meter_test_control;
+static typeof(usb_bulk_msg) meter_test_bulk;
+#define usb_control_msg_recv meter_test_control
+#define usb_bulk_msg meter_test_bulk
+#endif
 #include <linux/blood/usb.h>
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_USB_METER_KUNIT_TEST)
+#undef usb_control_msg_recv
+#undef usb_bulk_msg
+#endif
 #include <linux/device.h>
 #include <linux/module.h>
 #include <linux/string.h>
@@ -125,3 +137,7 @@ module_usb_driver(meter_driver);
 
 MODULE_DESCRIPTION("Blood synthetic USB voltage meter");
 MODULE_LICENSE("GPL");
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_USB_METER_KUNIT_TEST)
+#include "meter_test.h"
+#endif

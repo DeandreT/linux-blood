@@ -33,28 +33,56 @@ config SAMPLE_BLOOD_I2C_HWMON_KUNIT_TEST
 
 config SAMPLE_BLOOD_SPI_GPIO
 	tristate "Blood SPI and GPIO hardware monitoring sample"
-	depends on SPI && GPIOLIB && HWMON && SYSFS && m
+	depends on SPI && GPIOLIB && HWMON && SYSFS
 	help
 	  Build a sample SPI hardware monitor that uses GPIOs and passes
 	  scalar measurements to Blood for processing.
 
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST
+	bool "KUnit tests for the Blood SPI hardware monitor"
+	depends on KUNIT=y && SAMPLE_BLOOD_SPI_GPIO=y
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	help
+	  Exercise the built-in SPI hardware monitor and its GPIO handshake
+	  without a physical sensor.
+
+	  If unsure, say N.
+
 config SAMPLE_BLOOD_USB_METER
 	tristate "Blood USB meter sample"
-	depends on USB && SYSFS && m
+	depends on USB && SYSFS
 	help
 	  Build a sample USB meter driver that processes scalar values in
 	  Blood and exposes readings through sysfs.
 
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_USB_METER_KUNIT_TEST
+	bool "KUnit tests for the Blood USB meter"
+	depends on KUNIT=y && SAMPLE_BLOOD_USB_METER=y
+	help
+	  Exercise the built-in USB meter driver without a physical meter.
+
+	  If unsure, say N.
+
 config SAMPLE_BLOOD_PLATFORM_WORK
 	tristate "Blood platform driver workqueue sample"
-	depends on COMMON_CLK && RESET_CONTROLLER && m
+	depends on COMMON_CLK && RESET_CONTROLLER
 	help
 	  Build a sample platform driver that combines a Blood policy with
 	  native clock, reset and workqueue operations.
+
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST
+	bool "KUnit tests for the Blood platform driver"
+	depends on KUNIT=y && SAMPLE_BLOOD_PLATFORM_WORK=y
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	help
+	  Exercise the built-in platform driver's clock, reset and workqueue
+	  lifecycle without physical hardware.
 
 	  If unsure, say N.
 

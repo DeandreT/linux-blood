@@ -190,3 +190,7 @@ module_spi_driver(bk_temp_driver);
 
 MODULE_DESCRIPTION("Blood synthetic SPI temperature sensor with GPIO handshaking");
 MODULE_LICENSE("GPL");
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST)
+#include "kunit.c"
+#endif

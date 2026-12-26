@@ -29,6 +29,11 @@ struct fixture {
 	bool live;
 };
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+static struct platform_driver fixture_driver;
+#include "kunit.c"
+#endif
+
 static bool replied(const struct bk_call *call, u8 op, u8 role, u32 result)
 {
 	return call->reply == ((u64)op << 56 | (u64)role << 48 | result);
@@ -76,8 +81,14 @@ static int fixture_probe_step(struct fixture *f, const struct bk_call *call,
 		    !replied(call, BK_OP_RESET_DEASSERT, BK_ROLE_RESET, 0))
 			break;
 		if (bk_match(req, BK_OP_QUEUE_DELAYED_WORK, BK_ROLE_WORK, 5,
-			     f->reset.deasserted ? 20 : 0))
-			return bk_queue_delayed_work(&f->sample, req->arg);
+			     f->reset.deasserted ? 20 : 0)) {
+			u16 delay = req->arg;
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+			delay = fixture_test_delay(f, delay);
+#endif
+			return bk_queue_delayed_work(&f->sample, delay);
+		}
 		break;
 	case 5:
 		if (replied(call, BK_OP_QUEUE_DELAYED_WORK, BK_ROLE_WORK, 0) &&
@@ -122,10 +133,16 @@ static void fixture_sample(struct work_struct *work)
 	s32 khz;
 	int ret;
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+	fixture_test_enter(f);
+#endif
 	guard(mutex)(&f->lock);
 	if (!f->live)
 		return;
 	ret = fixture_run(f, BK_ENTRY_WORK, BK_BUS_PLATFORM, f->clock.enabled, &khz);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+	fixture_test_result(f, ret, ret ? 0 : khz);
+#endif
 	if (ret)
 		dev_err(f->dev, "sample failed: %d\n", ret);
 	else if (khz)
@@ -142,7 +159,13 @@ static void fixture_stop(struct fixture *f)
 	scoped_guard(mutex, &f->lock)
 		f->live = false;
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+	fixture_test_closing(f);
+#endif
 	bk_cancel_delayed_work_sync(&f->sample);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+	fixture_test_drained(f);
+#endif
 	ret = bk_reset_restore(&f->reset);
 	if (ret)
 		dev_err(f->dev, "failed to restore reset: %d\n", ret);
@@ -171,6 +194,9 @@ static int fixture_probe(struct platform_device *pdev)
 	/* An immediate worker cannot enter until Finish commits the probe. */
 	scoped_guard(mutex, &f->lock) {
 		ret = fixture_run(f, BK_ENTRY_PROBE, BK_BUS_PLATFORM, 0, &value);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST)
+		fixture_test_probe_result(f, ret);
+#endif
 		if (!ret) {
 			platform_set_drvdata(pdev, f);
 			f->live = true;
