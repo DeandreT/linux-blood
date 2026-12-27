@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-only
 namespace bk_bulk
 
-// Bit 15 means no fresh sample. Bits 14..12 are reserved.
+// Check reserved bits before reporting freshness. One count is 1250 uV.
 @overflow(wrap)
+fn microvolts(sample: bk.KValue) -> u64 {
+    let fields = bk.k_flags(sample, 0x8fffu32)
+    let valid = fields.checked()
+    if valid.is_error() { return valid.error().reject() }
+    if fields.any(0x8000u32) { return bk.k_again().reject() }
+    bk.k_complete(valid.status() * 1250i64)
+}
+
 pub fn decide(event: u64, reply: u64) -> u64 {
-    let pc = bk.pc(event)
-    if bk.entry(event) == 1u8 && pc == 0u8 { return bk.finish(0i32) }
-    if bk.entry(event) == 128u8 {
-        if pc == 0u8 { return driver_bulk_read() }
-        if pc == 1u8 {
-            let word = driver_bulk_sample(reply)
-            if word < 0i32 { return bk.fail_errno(71u16) }
-            if (word & 0x7000i32) != 0i32 { return bk.fail_errno(34u16) }
-            if word >= 32768i32 { return bk.fail_errno(11u16) } // EAGAIN
-            return bk.finish(word * 1250i32)
-        }
-    }
-    bk.fail_errno(71u16) // EPROTO
+    let call = bk.k_registration(event, reply)
+    if call.probing() { return bk.k_complete(0i64) }
+    if call.reading() { return driver_bulk_read() }
+    if call.sampled() { return microvolts(bk.k_return(driver_bulk_sample(reply).to_i64())) }
+    bk.k_protocol().reject()
 }

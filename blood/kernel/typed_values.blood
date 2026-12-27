@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// A Linux error is distinct from both an unsigned result and signed data.
+pub struct KError { priv number: u16 }
+pub struct KValue { priv raw: i64 }
+
+pub fn k_errno(number: u16) -> KError {
+    if number == 0u16 || number > 4095u16 { return KError { number: 71u16 } }
+    KError { number: number }
+}
+
+pub fn k_protocol() -> KError { k_errno(71u16) }
+pub fn k_range_error() -> KError { k_errno(34u16) }
+pub fn k_again() -> KError { k_errno(11u16) }
+pub fn k_overflow() -> KError { k_errno(75u16) }
+
+@overflow(wrap)
+pub fn KError.negative(e: KError) -> i32 { 0i32 - e.number.to_i32() }
+pub fn KError.reject(e: KError) -> u64 { fail_errno(e.number) }
+pub fn k_error(e: KError) -> KValue { KValue { raw: e.negative().to_i64() } }
+pub fn k_ok(value: u32) -> KValue { KValue { raw: value.to_i64() } }
+
+// Normalize a signed native result before any narrowing. This is not a
+// decoder for a signed sensor sample: negative samples are successful data.
+pub fn k_return(raw: i64) -> KValue {
+    if raw < -4095i64 { return k_error(k_protocol()) }
+    if raw > 4294967295i64 { return k_error(k_overflow()) }
+    KValue { raw: raw }
+}
+
+pub fn KValue.is_error(v: KValue) -> bool { v.raw < 0i64 }
+pub fn KValue.status(v: KValue) -> i64 { v.raw }
+pub fn KValue.or_value(v: KValue, fallback: u32) -> u32 {
+    if v.is_error() { return fallback }
+    v.raw.to_u32()
+}
+
+@overflow(wrap)
+pub fn KValue.error(v: KValue) -> KError {
+    if !v.is_error() { return k_protocol() }
+    k_errno((0i64 - v.raw).to_u16())
+}
+
+pub fn k_complete(sample: i64) -> u64 {
+    if sample < -8388608i64 || sample > 8388607i64 { return k_overflow().reject() }
+    finish(sample.to_i32())
+}
+
+pub fn KValue.complete(v: KValue) -> u64 {
+    if v.is_error() { return v.error().reject() }
+    k_complete(v.raw)
+}
+
+pub fn k_u32(n: u64) -> KValue {
+    if n > 4294967295u64 { return k_error(k_overflow()) }
+    k_ok(n.to_u32())
+}
+pub fn k_u16(n: u64) -> KValue {
+    if n > 65535u64 { return k_error(k_overflow()) }
+    k_ok(n.to_u32())
+}
+pub fn k_u8(n: u64) -> KValue {
+    if n > 255u64 { return k_error(k_overflow()) }
+    k_ok(n.to_u32())
+}
+
+// A negative signed datum can be valid even when it looks like an errno.
+pub struct KSigned16 { priv sample: i16, priv valid: bool }
+pub fn k_i16(n: i64) -> KSigned16 {
+    if n < -32768i64 || n > 32767i64 {
+        return KSigned16 { sample: 0i16, valid: false }
+    }
+    KSigned16 { sample: n.to_i16(), valid: true }
+}
+pub fn KSigned16.fits(s: KSigned16) -> bool { s.valid }
+pub fn KSigned16.or_sample(s: KSigned16, fallback: i16) -> i16 {
+    if !s.valid { return fallback }
+    s.sample
+}
+pub fn KSigned16.complete(s: KSigned16) -> u64 {
+    if !s.valid { return k_overflow().reject() }
+    k_complete(s.sample.to_i64())
+}
+
+pub fn KValue.between(v: KValue, low: u32, high: u32) -> KValue {
+    if v.is_error() { return v }
+    if low > high { return k_error(k_errno(22u16)) }
+    if v.raw < low.to_i64() || v.raw > high.to_i64() { return k_error(k_range_error()) }
+    v
+}
+
+@overflow(wrap)
+pub fn KValue.plus(v: KValue, extra: u32) -> KValue {
+    if v.is_error() { return v }
+    k_u32(v.raw.to_u64() + extra.to_u64())
+}
+
+// A nonempty half-open range into an initialized byte extent.
+pub struct KSpan { priv start: u32, priv end: KValue }
+
+@overflow(wrap)
+pub fn k_span(start: u32, size: u32, initialized: u32) -> KSpan {
+    let end = k_ok(start).plus(size)
+    if end.is_error() { return KSpan { start: 0u32, end: end } }
+    if size == 0u32 || end.status() > initialized.to_i64() {
+        return KSpan { start: 0u32, end: k_error(k_range_error()) }
+    }
+    KSpan { start: start, end: end }
+}
+
+pub fn KSpan.limit(s: KSpan) -> KValue { s.end }
+
+@overflow(wrap)
+pub fn KSpan.byte_at(s: KSpan, index: u32) -> KValue {
+    if s.end.is_error() { return s.end }
+    let offset = s.start.to_u64() + index.to_u64()
+    if offset >= s.end.status().to_u64() { return k_error(k_range_error()) }
+    k_ok(offset.to_u32())
+}
+
+@overflow(wrap)
+pub fn k_record_span(index: u32, initialized_bytes: u32) -> KSpan {
+    if index > 0x3fffffffu32 {
+        return KSpan { start: 0u32, end: k_error(k_overflow()) }
+    }
+    k_span(index << 2u32, 4u32, initialized_bytes)
+}
+
+// Validate the count before a dynamic shift. Bit 31 is a valid result.
+@overflow(wrap)
+pub fn k_bit(index: u32) -> KValue {
+    if index >= 32u32 { return k_error(k_range_error()) }
+    k_ok(1u32 << index)
+}
+
+pub struct KFlags { priv bits: KValue }
+
+pub fn k_flags(value: KValue, known: u32) -> KFlags {
+    if value.is_error() { return KFlags { bits: k_return(value.status()) } }
+    let bits = value.or_value(0u32)
+    if (bits & known) != bits { return KFlags { bits: k_error(k_range_error()) } }
+    KFlags { bits: k_ok(bits) }
+}
+
+pub fn KFlags.checked(f: KFlags) -> KValue { f.bits }
+pub fn KFlags.any(f: KFlags, mask: u32) -> bool {
+    !f.bits.is_error() && (f.bits.or_value(0u32) & mask) != 0u32
+}
+
+// Replace only the named bits. A change outside the mask is an error.
+pub fn k_replace(original: u32, mask: u32, change: u32) -> KValue {
+    if (change & mask) != change { return k_error(k_range_error()) }
+    k_ok((original & (mask ^ 0xffffffffu32)) | change)
+}

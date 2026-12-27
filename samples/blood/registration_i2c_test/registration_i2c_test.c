@@ -318,6 +318,21 @@ static void bk_word_test(struct kunit *test)
 	struct i2c_client *client = bk_client(test, "bk_word", BK_WORD);
 	struct device *child = bk_published(test, client, 250);
 	struct bk_registered_i2c *sensor = i2c_get_clientdata(client);
+	struct bk_call call = { .entry = BK_ENTRY_PROBE, .bus = BK_BUS_I2C };
+	u64 store = (u64)BK_OP_STORE_STATE << 56 | (u64)BK_ROLE_STATE << 48;
+	u64 publish = (u64)BK_OP_PUBLISH_TEMP << 56 | (u64)BK_ROLE_TEMP << 48;
+	u64 fail = (u64)BK_OP_FAIL << 56 | EPROTO;
+
+	/* A malformed success must never advance probe. */
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), 1), fail);
+	call.pc = 1;
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), store | 1), fail);
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), store | BIT_ULL(32)), fail);
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), publish), fail);
+	call.pc = 2;
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), store), fail);
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), publish ^ BIT_ULL(48)), fail);
+	KUNIT_EXPECT_EQ(test, bk_word_step_v1(bk_event(&call), publish | 1), fail);
 
 	bk_expect_read(test, child, "-50000\n");
 	bus->word = 1;

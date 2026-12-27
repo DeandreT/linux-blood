@@ -435,6 +435,11 @@ static void usb_policy_edges_test(struct kunit *test)
 	struct bk_request req;
 	u64 reply;
 
+	/* Only entry 0x80 may issue the bulk read. */
+	call.entry = 0x81;
+	KUNIT_EXPECT_EQ(test, bk_bulk_step_v1(bk_event(&call), 0),
+			(u64)BK_OP_FAIL << 56 | EPROTO);
+	call.entry = 0x80;
 	KUNIT_ASSERT_EQ(test, bk_decode(bk_control_step_v1(bk_event(&call), 0), &req), 0);
 	KUNIT_EXPECT_TRUE(test, bk_match(&req, BK_OP_USB_CONTROL_READ_LE16, BK_ROLE_USB, 1, 0));
 	bk_resume(&call, &req, 1);

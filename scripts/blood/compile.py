@@ -177,6 +177,11 @@ def check_asm(asm):
                     int(rows[i + 1][0], 16) == int(addr, 16) + 5,
                     f"missing carry branch after {addr}")
             continue
+        if insn == "cmovnoq":
+            # Only the observed inverse select, in AT&T source,destination order.
+            require(re.fullmatch(r"[ \t]*%rcx,[ \t]*%rax[ \t]*", args),
+                    f"unsafe inverse overflow move at {addr}: {args}")
+            continue
         if insn == "cmovoq":
             # Only a 64-bit select between caller-saved GPRs. Check the
             # complete operand field before stripping any annotations.

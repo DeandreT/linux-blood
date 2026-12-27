@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Endian tags describe the order of the two source octets. Numeric values
+// returned by the bus bindings have already been decoded.
+pub struct KLittle16 { priv first: u8, priv second: u8 }
+pub struct KBig16 { priv first: u8, priv second: u8 }
+
+pub fn k_le16(first: u8, second: u8) -> KLittle16 {
+    KLittle16 { first: first, second: second }
+}
+pub fn k_be16(first: u8, second: u8) -> KBig16 {
+    KBig16 { first: first, second: second }
+}
+pub fn KLittle16.host(w: KLittle16) -> u16 {
+    w.first.to_u16() | (w.second.to_u16() << 8u16)
+}
+pub fn KBig16.host(w: KBig16) -> u16 {
+    (w.first.to_u16() << 8u16) | w.second.to_u16()
+}
+
+// Four-byte logical record: tag, flags, payload low, payload high.
+// The prefix cannot be serialized. A failed check survives completion.
+pub struct KPrefix { priv head: KValue }
+pub struct KRecord { priv encoded: KValue }
+
+pub fn k_prefix(tag: u8, flags: KFlags) -> KPrefix {
+    let bits = flags.checked().between(0u32, 255u32)
+    if bits.is_error() { return KPrefix { head: bits } }
+    KPrefix { head: k_ok(tag.to_u32() | (bits.or_value(0u32) << 8u32)) }
+}
+
+pub fn KPrefix.with_payload(p: KPrefix, payload: KLittle16) -> KRecord {
+    if p.head.is_error() { return KRecord { encoded: k_return(p.head.status()) } }
+    KRecord { encoded: k_ok(p.head.or_value(0u32) | (payload.host().to_u32() << 16u32)) }
+}
+
+pub fn KRecord.little_word(r: KRecord) -> KValue { r.encoded }
+pub fn KRecord.payload(r: KRecord) -> KValue {
+    if r.encoded.is_error() { return r.encoded }
+    k_ok(r.encoded.or_value(0u32) >> 16u32)
+}
+

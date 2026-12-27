@@ -86,7 +86,7 @@ class CheckTest(unittest.TestCase):
                      "%rcx, %rax # alias", "%rcx, %rax(%rsp)", "%rcx, %rax; retq"):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 check_asm(f"  0: cmovoq {args}\n  4: retq\n")
-        for op in ("cmovo %rcx, %rax", "cmovnoq %rcx, %rax", "cmovol %ecx, %eax",
+        for op in ("cmovo %rcx, %rax", "cmovnoq %rax, %rcx", "cmovol %ecx, %eax",
                    "cmovow %cx, %ax", "cmovob %cl, %al", "cmovpq %rcx, %rax",
                    "seto %al", "setno %al", "fcmovb %st(1), %st"):
             with self.subTest(op=op), self.assertRaises(ValueError):
@@ -94,6 +94,34 @@ class CheckTest(unittest.TestCase):
         for op in ("ud2", "jo 0x0", "jno 0x5", "callq *%rcx", "movq (%rax), %rcx"):
             with self.subTest(op=op), self.assertRaises(ValueError):
                 check_asm(f"  0: cmovoq %rcx, %rax\n  4: {op}\n  6: retq\n")
+
+    def test_inverse_overflow_move(self):
+        check_asm("  51: negb %dil\n  54: movabsq $0x5106010000000000, %rax\n"
+                  "  5e: \tcmovnoq\t%rcx, %rax\n  62: retq\n")
+        check_asm("  0: cmovnoq %rcx,%rax\n  4: retq\n")
+        for operand in ("(%rcx)", "-8(%rsp)", "(%rax,%rdi,8)", "%fs:0", "0x10(%rip)",
+                        "*%rax", "$1", "%rsp", "%rbp", "%rip", "%rbx", "%r12", "%r13",
+                        "%r14", "%r15", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10",
+                        "%r11", "%ecx", "%eax", "%cx", "%cl", "%r8d", "%xmm0", "%cr0"):
+            for args in (f"{operand}, %rax", f"%rcx, {operand}"):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    check_asm(f"  0: cmovnoq {args}\n  4: retq\n")
+        for args in ("", "%rcx", "%rcx %rax", "%rcx,, %rax", "%rcx, %rax, %rdx",
+                     "%rax, %rcx", "%rax, %rax", "%rcx, %rcx", "%rcx, %rax # alias",
+                     "%rcx, %rax(%rsp)", "%rcx, %rax; retq", "%rcx, %raxq"):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                check_asm(f"  0: cmovnoq {args}\n  4: retq\n")
+        for op in ("cmovno %rcx, %rax", "cmovnol %ecx, %eax", "cmovnow %cx, %ax",
+                   "cmovnob %cl, %al", "cmovnpq %rcx, %rax", "setno %al", "seto %al"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(f"  0: {op}\n  4: retq\n")
+        for op in ("ud2", "jno 0x0", "jo 0x5", "callq *%rcx", "movq (%rax), %rcx"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_asm(f"  0: cmovnoq %rcx, %rax\n  4: {op}\n  6: retq\n")
+        with self.assertRaises(ValueError):
+            check_asm("  0: cmovnoq %rcx, %rax\n")
+        with self.assertRaises(ValueError):
+            check_asm("  0: btq $1, %rdi\n  5: cmovnoq %rcx, %rax\n  9: retq\n")
 
     def test_bit_test(self):
         def listing(op="btq $0x20, %rdi", branch="jb 0xc3 <leaf+0xc3>", at="31"):

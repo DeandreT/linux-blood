@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Used inside the existing register.py-generated entry. It has already
+// checked the bus and channel and handled a negative operation result.
+pub struct KCallback { priv phase: u8 }
+
+pub fn k_registration(event: u64, reply: u64) -> KCallback {
+    let step = pc(event)
+    if step == 0u8 && reply != 0u64 { return KCallback { phase: 0u8 } }
+    if entry(event) == 1u8 {
+        if step == 0u8 { return KCallback { phase: 1u8 } }
+        if bus(event) == 2u8 {
+            if step == 1u8 && previous_op(reply) == 0x90u8 &&
+                previous_role(reply) == 10u8 && (reply >> 32u64).to_u16() == 0u16 &&
+                result(reply) == 0i32 { return KCallback { phase: 2u8 } }
+            if step == 2u8 && hwmon_publish_result(reply) == 0i32 {
+                return KCallback { phase: 3u8 }
+            }
+        }
+    }
+    if bus(event) == 2u8 && entry(event) == 2u8 {
+        if step == 0u8 { return KCallback { phase: 4u8 } }
+        if step == 1u8 { return KCallback { phase: 5u8 } }
+        if step == 2u8 { return KCallback { phase: 6u8 } }
+    }
+    if bus(event) == 3u8 && entry(event) == 128u8 {
+        if step == 0u8 { return KCallback { phase: 4u8 } }
+        if step == 1u8 { return KCallback { phase: 6u8 } }
+    }
+    KCallback { phase: 0u8 }
+}
+
+pub fn KCallback.probing(c: KCallback) -> bool { c.phase == 1u8 }
+pub fn KCallback.stored(c: KCallback) -> bool { c.phase == 2u8 }
+pub fn KCallback.published(c: KCallback) -> bool { c.phase == 3u8 }
+pub fn KCallback.reading(c: KCallback) -> bool { c.phase == 4u8 }
+pub fn KCallback.loaded(c: KCallback) -> bool { c.phase == 5u8 }
+pub fn KCallback.sampled(c: KCallback) -> bool { c.phase == 6u8 }

@@ -234,3 +234,19 @@ queueing against close.  After closing producers, call
 if a queue attempt returned ``-EBUSY``.  Restore the reset before disabling
 the clock.  Apply the same ordering on probe rollback, shutdown and
 removal.  Track completed operations so each resource is released once.
+
+Typed values in registered policies
+====================================
+
+The generated entry still takes two ``u64`` words and returns one.  Use
+``bk.k_registration(event, reply)`` inside ``decide`` after the generated
+checks.  Match the callback phase before using a driver helper.  C owns
+the device, validates each request and limits the number of steps.
+
+``registered_word`` checks the decoded counter before scaling it.  Use
+``bk.k_return`` for a result that can carry an errno and ``bk.k_complete``
+for signed data: a temperature below zero can be a successful reading.
+``registered_bulk`` checks reserved bits before testing freshness.  Both
+bindings already decode the bus word.  Use ``bk.k_le16`` or ``bk.k_be16``
+only when assembling two separate octets.  A record prefix needs a
+little-endian payload before it can produce a word.
