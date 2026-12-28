@@ -72,3 +72,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST) += view_route/ view_band/ rcu_s
 
 obj-$(CONFIG_SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST) += record_window/ record_jobs/ record_test/
 obj-$(CONFIG_SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST) += view_route/ srcu_overlap/
+obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_OF_KUNIT_TEST) += of_rate/ platform_of/

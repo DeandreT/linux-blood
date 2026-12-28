@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_of_rate
+
+// Prefer the lower rate for economy, the higher for throughput.
+@c_fn("bk_of_rate_v1", signal_safe: true)
+pub fn bk_of_rate_v1(event: u64, reply: u64) -> u64 {
+    let rates = bk.of_rate_call(event, reply)
+    if !rates.valid() { return 0u64 }
+    if rates.start() { return bk.of_read_rates() }
+    if bk.failed(reply) { return bk.propagate(reply) }
+
+    let a = rates.first()
+    let b = rates.second()
+    if a == 0u16 || b == 0u16 || a == b || a > 32767u16 {
+        return bk.fail_errno(22u16)
+    }
+    let chosen = if rates.fast() == (a > b) { a } else { b }
+    bk.finish(chosen.to_i32())
+}

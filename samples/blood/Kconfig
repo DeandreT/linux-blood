@@ -507,4 +507,17 @@ config SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST
 	  Check the retained decision and cancellation in separate cases.
 	  Only for disposable offline single-CPU software TCG guests.
 
+config SAMPLE_BLOOD_PLATFORM_OF_KUNIT_TEST
+	bool "Blood detached platform OF rate choice (isolated UP TCG only)"
+	depends on SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES && X86_64
+	depends on !SMP && PREEMPT && PREEMPT_COUNT && !PREEMPT_DYNAMIC && !PREEMPT_RT
+	depends on OF && !OF_DYNAMIC && !OF_OVERLAY && !OF_UNITTEST && !OF_KUNIT_TEST
+	depends on !PCI && !ACPI && !NET && !MODULES && !IOMMU_SUPPORT
+	depends on !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Match a private compatible string and choose between two copied
+	  rates. No device or driver registration. Offline software TCG only.
+
 endif # BLOOD
