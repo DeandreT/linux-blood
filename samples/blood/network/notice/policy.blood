@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_notice
+
+@c_fn("bk_notice_step_v1", signal_safe: true)
+pub fn bk_notice_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.network_event(event, reply) { return 0u64 }
+    let channel = bk.channel(event)
+    let pc = bk.pc(event)
+    if channel > 4u8 { return 0u64 }
+    if pc == 0u8 {
+        if channel == 0u8 { return bk.notice_register() }
+        if channel == 3u8 || channel == 4u8 { return bk.notice_begin() }
+        return bk.notice_listeners()
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let op = bk.previous_op(reply)
+    let value = bk.result(reply)
+    if pc == 1u8 {
+        if channel == 0u8 && op == 0xf0u8 && value == 0i32 { return bk.finish(0i32) }
+        if op != 0xf1u8 || value > 1i32 { return 0u64 }
+        if channel == 1u8 { return bk.finish(value) }
+        if channel != 2u8 { return 0u64 }
+        if value == 0i32 { return bk.fail_errno(61u16) }
+        return bk.notice_begin()
+    }
+    if channel < 2u8 || value != 0i32 { return 0u64 }
+    if pc == 2u8 && op == 0xf2u8 { return bk.notice_kind(2u8) }
+    if pc == 3u8 && op == 0xf3u8 {
+        if channel == 4u8 { return bk.fail_errno(125u16) }
+        return bk.notice_count(513u16)
+    }
+    if pc == 4u8 && op == 0xf4u8 { return bk.notice_send() }
+    if pc == 5u8 && op == 0xf5u8 { return bk.finish(0i32) }
+    0u64
+}

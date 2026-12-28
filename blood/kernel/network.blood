@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn network_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || bus(event) != 0x9eu8 || entry(event) != 0x9eu8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 30u8 && (reply >> 32u64).to_u16() == 0u16
+}
+
+pub fn notice_register() -> u64 { request(0xf0u8, 30u8, 1u8, 0u16, 0u32) }
+pub fn notice_listeners() -> u64 { request(0xf1u8, 30u8, 1u8, 0u16, 0u32) }
+pub fn notice_begin() -> u64 { request(0xf2u8, 30u8, 2u8, 0u16, 0u32) }
+pub fn notice_kind(kind: u8) -> u64 { request(0xf3u8, 30u8, 3u8, 0u16, kind.to_u32()) }
+pub fn notice_count(count: u16) -> u64 { request(0xf4u8, 30u8, 4u8, 0u16, count.to_u32()) }
+pub fn notice_send() -> u64 { request(0xf5u8, 30u8, 5u8, 0u16, 0u32) }
+
+pub fn link_signature() -> u64 { request(0xf6u8, 30u8, 1u8, 0u16, 0u32) }
+pub fn link_write_c22(word: u16) -> u64 { request(0xf7u8, 30u8, 1u8, 0u16, word.to_u32()) }
+pub fn link_read_c22() -> u64 { request(0xf8u8, 30u8, 2u8, 0u16, 0u32) }
+pub fn link_write_c45(word: u16) -> u64 { request(0xf9u8, 30u8, 1u8, 0u16, word.to_u32()) }
+pub fn link_read_c45() -> u64 { request(0xfau8, 30u8, 2u8, 0u16, 0u32) }
+pub fn link_write_page(word: u16) -> u64 { request(0xfbu8, 30u8, 1u8, 0u16, word.to_u32()) }
+pub fn link_read_page() -> u64 { request(0xfcu8, 30u8, 2u8, 0u16, 0u32) }
+pub fn link_negotiate() -> u64 { request(0xfdu8, 30u8, 1u8, 0u16, 0u32) }
+pub fn link_status() -> u64 { request(0xfeu8, 30u8, 1u8, 0u16, 0u32) }
+pub fn link_suspend() -> u64 { request(0xffu8, 30u8, 1u8, 0u16, 1u32) }
+pub fn link_resume() -> u64 { request(0xffu8, 30u8, 1u8, 0u16, 0u32) }

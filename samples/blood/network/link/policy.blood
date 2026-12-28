@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_link
+
+@c_fn("bk_link_step_v1", signal_safe: true)
+pub fn bk_link_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.network_event(event, reply) { return 0u64 }
+    let channel = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if channel == 0u8 { return bk.link_signature() }
+        if channel == 1u8 { return bk.link_write_c22(0x1234u16) }
+        if channel == 2u8 { return bk.link_write_c45(0xabcdu16) }
+        if channel == 3u8 { return bk.link_write_page(0x5678u16) }
+        if channel == 4u8 { return bk.link_negotiate() }
+        if channel == 5u8 { return bk.link_status() }
+        if channel == 6u8 { return bk.link_suspend() }
+        if channel == 7u8 { return bk.link_resume() }
+        return 0u64
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let op = bk.previous_op(reply)
+    let value = bk.result(reply)
+    if pc == 1u8 {
+        if channel == 0u8 && op == 0xf6u8 {
+            if value != 0x5a5ai32 { return bk.fail_errno(19u16) }
+            return bk.finish(0i32)
+        }
+        if channel == 5u8 && op == 0xfeu8 && value <= 1i32 { return bk.finish(value) }
+        if value != 0i32 { return 0u64 }
+        if channel == 1u8 && op == 0xf7u8 { return bk.link_read_c22() }
+        if channel == 2u8 && op == 0xf9u8 { return bk.link_read_c45() }
+        if channel == 3u8 && op == 0xfbu8 { return bk.link_read_page() }
+        if channel == 4u8 && op == 0xfdu8 { return bk.finish(0i32) }
+        if (channel == 6u8 || channel == 7u8) && op == 0xffu8 { return bk.finish(0i32) }
+    }
+    if pc == 2u8 && value <= 65535i32 {
+        if channel == 1u8 && op == 0xf8u8 { return bk.finish(value) }
+        if channel == 2u8 && op == 0xfau8 { return bk.finish(value) }
+        if channel == 3u8 && op == 0xfcu8 { return bk.finish(value) }
+    }
+    0u64
+}

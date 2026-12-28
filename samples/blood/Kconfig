@@ -386,4 +386,21 @@ config SAMPLE_BLOOD_BLOCK_KUNIT_TEST
 	  Exercise two built-in scalar policies on separate synthetic disks.
 	  Never attach host storage or mount a fixture disk.
 
+config SAMPLE_BLOOD_NETWORK_KUNIT_TEST
+	bool "Blood isolated notification and virtual PHY tests"
+	depends on SAMPLES && BLOOD_TCG_FIXTURES && KUNIT=y && !MODULES
+	help
+	  Only for a dedicated offline QEMU TCG test kernel with no NIC.
+	  The subtests register real kernel objects. No user client is needed.
+
+config SAMPLE_BLOOD_NETLINK_KUNIT_TEST
+	bool "Private Blood Generic Netlink notification"
+	depends on SAMPLE_BLOOD_NETWORK_KUNIT_TEST && NET && NAMESPACES && NET_NS
+
+config SAMPLE_BLOOD_PHY_KUNIT_TEST
+	bool "Blood test-owned MDIO and PHY"
+	depends on SAMPLE_BLOOD_NETWORK_KUNIT_TEST && NET && NETDEVICES && PHYLIB=y
+	depends on !GPIOLIB && !RESET_CONTROLLER
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !LED_TRIGGER_PHY && !PHYLIB_LEDS
+
 endif # BLOOD
