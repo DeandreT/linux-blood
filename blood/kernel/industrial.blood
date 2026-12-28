@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// A single channel, with either a processed read or an explicit conversion.
+fn industrial_header(e: u64) -> bool {
+    version(e) == 1u8 && entry(e) == 0xacu8 && bus(e) == 0xacu8 &&
+        channel(e) == 0u8 && saved(e) == 0u16 && flags(e) == 0u8
+}
+
+fn industrial_reply(r: u64, op: u8) -> bool {
+    previous_role(r) == 44u8 && previous_op(r) == op &&
+        (r >> 32u64).to_u16() == 0u16
+}
+
+pub fn industrial_start(e: u64, r: u64) -> bool {
+    industrial_header(e) && pc(e) == 0u8 && r == 0u64
+}
+
+pub fn industrial_data_event(e: u64, r: u64) -> bool {
+    industrial_header(e) && pc(e) == 1u8 && industrial_reply(r, 0xf0u8)
+}
+
+pub fn industrial_conversion_event(e: u64, r: u64) -> bool {
+    let step = pc(e)
+    industrial_header(e) && step >= 1u8 && step <= 4u8 &&
+        industrial_reply(r, 0xf0u8 | step)
+}
+
+pub fn industrial_processed() -> u64 { request(0xf0u8, 44u8, 1u8, 0u16, 0u32) }
+pub fn industrial_raw() -> u64 { request(0xf1u8, 44u8, 1u8, 0u16, 0u32) }
+
+// Only the sampled counts retained by C can be converted.
+pub fn industrial_offset(raw: u64) -> u64 {
+    if !industrial_reply(raw, 0xf1u8) || result(raw).to_u32() > 4095u32 { return 0u64 }
+    request(0xf2u8, 44u8, 2u8, 0u16, 0u32)
+}
+
+pub fn industrial_scale(offset: u64) -> u64 {
+    if !industrial_reply(offset, 0xf2u8) || result(offset).to_u32() > 255u32 { return 0u64 }
+    request(0xf3u8, 44u8, 3u8, 0u16, 0u32)
+}
+
+pub fn industrial_convert(scale: u64) -> u64 {
+    if !industrial_reply(scale, 0xf3u8) || result(scale).to_u32() > 65535u32 ||
+        result(scale) < 256i32 || scale.to_u8() == 0u8 { return 0u64 }
+    request(0xf4u8, 44u8, 4u8, 0u16, 0u32)
+}
+
+// Decode only after checking the event and propagating provider errors.
+pub fn industrial_has_raw(r: u64) -> bool { industrial_reply(r, 0xf1u8) }
+pub fn industrial_has_offset(r: u64) -> bool { industrial_reply(r, 0xf2u8) }
+pub fn industrial_has_scale(r: u64) -> bool { industrial_reply(r, 0xf3u8) }
+pub fn industrial_counts(r: u64) -> i32 {
+    if !industrial_has_raw(r) || result(r).to_u32() > 4095u32 { return -71i32 }
+    result(r)
+}
+pub fn industrial_offset_counts(r: u64) -> i32 {
+    if !industrial_has_offset(r) || result(r).to_u32() > 255u32 { return -71i32 }
+    result(r)
+}
+pub fn industrial_ratio(r: u64, numerator: u8, denominator: u8) -> bool {
+    industrial_has_scale(r) && numerator != 0u8 && denominator != 0u8 &&
+        result(r).to_u32() == ((numerator.to_u32() << 8u32) | denominator.to_u32())
+}
+pub fn industrial_mv(r: u64) -> i32 {
+    if (!industrial_reply(r, 0xf0u8) && !industrial_reply(r, 0xf4u8)) ||
+        result(r).to_u32() > 8388607u32 { return -71i32 }
+    result(r)
+}

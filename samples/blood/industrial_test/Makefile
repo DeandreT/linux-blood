@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_KUNIT_TEST) += tests.o
+obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST) += disabled.o

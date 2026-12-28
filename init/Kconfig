@@ -2358,6 +2358,25 @@ config BLOOD_GUEST_CPUPOLICY
 	  Use only private tables and synthetic membership in isolated QEMU TCG.
 	  No CPUFreq driver, governor, CPU control or device binding.
 
+config BLOOD_GUEST_REGMAP
+	bool "Blood private RAM regmap fields"
+	depends on BLOOD_TCG_FIXTURES && X86_64 && PREEMPT_COUNT
+	depends on !DEBUG_FS && !NET && !MODULES && !PREEMPT_RT
+	select REGMAP
+	help
+	  Isolated headless software TCG only. Use a deviceless register map
+	  with a fixed RAM provider. No hardware bus, device or public API endpoint.
+
+config BLOOD_GUEST_INDUSTRIAL
+	bool "Blood private RAM industrial channel"
+	depends on BLOOD_TCG_FIXTURES && IIO=y && PREEMPT_COUNT && OBJTOOL_WERROR
+	depends on !IIO_BUFFER && !IIO_TRIGGER && !IIO_CONFIGFS && !IIO_BACKEND
+	depends on !MODULES && !NET && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !PREEMPT_RT && !KUNIT_ALL_TESTS
+	help
+	  Only for isolated headless software TCG guests without hardware
+	  drivers. Use one unregistered, synchronous IIO sensor per owner.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

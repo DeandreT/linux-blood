@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rm_alarm
+
+// Respect a fully masked channel. Otherwise mask low and high alarms together.
+@c_fn("bk_rm_alarm_v1", signal_safe: true)
+pub fn bk_rm_alarm_v1(event: u64, reply: u64) -> u64 {
+    if !bk.rm_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.rm_step(event)
+    let phase = bk.pc(event)
+    let mask = bk.rm_alarm_mask(5u8)
+    if phase == 0u8 { return step.read_alarm() }
+    if phase == 1u8 {
+        let prior = bk.rm_alarm_value(reply)
+        if prior < 0i32 { return bk.fail_errno(71u16) }
+        if prior == 7i32 { return bk.finish(prior) }
+        return step.cache_only()
+    }
+    if phase == 2u8 && bk.rm_cache_only_ready(reply) { return step.update_alarm(mask) }
+    if phase == 3u8 && bk.rm_alarm_changed(reply) >= 0i32 { return step.read_alarm() }
+    if phase == 4u8 && bk.rm_alarm_value(reply) == 5i32 { return step.sync_cache() }
+    if phase == 5u8 && bk.rm_cache_synced(reply) { return step.update_alarm(mask) }
+    if phase == 6u8 && bk.rm_alarm_changed(reply) == 0i32 { return step.read_alarm() }
+    if phase == 7u8 && bk.rm_alarm_value(reply) == 5i32 { return bk.finish(5i32) }
+    bk.fail_errno(71u16)
+}

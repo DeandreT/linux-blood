@@ -418,4 +418,37 @@ config SAMPLE_BLOOD_FWCTL_KUNIT_TEST
 	  Allocate an unpublished fwctl device for fixed RAM queries.
 	  No firmware, hardware, device nodes or userspace commands.
 
+config SAMPLE_BLOOD_REGMAP_KUNIT_TEST
+	bool "Blood RAM regmap tests or disabled-service control"
+	depends on BLOOD_TCG_FIXTURES && SAMPLES && KUNIT=y && PREEMPT_COUNT
+	depends on !DEBUG_FS && !NET && !MODULES && !PREEMPT_RT
+	help
+	  With BLOOD_GUEST_REGMAP off, build just the native refusal test.
+
+config SAMPLE_BLOOD_INDUSTRIAL_KUNIT_TEST
+	bool "Test Blood industrial reads and conversion"
+	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_INDUSTRIAL
+
+config SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST
+	bool "Check Blood industrial refusal without IIO"
+	depends on SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on !BLOOD_GUEST_INDUSTRIAL && !IIO && !MODULES && !NET
+	depends on !DEBUG_FS && !PREEMPT_RT && !KUNIT_ALL_TESTS
+	help
+	  Build only the native refusal check in a disposable TCG guest.
+
+config SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST
+	bool "Blood detached regmap to IIO conversion tests"
+	depends on SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on BLOOD_GUEST_REGMAP && BLOOD_GUEST_INDUSTRIAL
+	depends on !SAMPLE_BLOOD_REGMAP_KUNIT_TEST
+	depends on !SAMPLE_BLOOD_INDUSTRIAL_KUNIT_TEST
+	depends on !SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST
+	depends on !ACPI && !PCI && !COMPILE_TEST && !REGMAP_KUNIT
+	depends on !KUNIT_AUTORUN_ENABLED && PRINTK
+	help
+	  Only for disposable, isolated, headless x86-64 software TCG.
+	  Use the two existing services and four unchanged policy objects.
+	  No live bus, channel discovery or sensor registration.
+
 endif # BLOOD

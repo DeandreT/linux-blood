@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_ind_data
+
+@c_fn("bk_ind_data_v1", signal_safe: true)
+pub fn bk_ind_data_v1(event: u64, reply: u64) -> u64 {
+    if bk.industrial_start(event, reply) { return bk.industrial_processed() }
+    if !bk.industrial_data_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let mv = bk.industrial_mv(reply)
+    if mv < 0i32 { return 0u64 }
+    if mv < 21i32 { return bk.fail_errno(11u16) }
+    bk.finish(mv)
+}

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rm_gain
+
+// Raise gain on a quiet channel; return the resulting field value.
+@c_fn("bk_rm_gain_v1", signal_safe: true)
+pub fn bk_rm_gain_v1(event: u64, reply: u64) -> u64 {
+    if !bk.rm_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.rm_step(event)
+    let phase = bk.pc(event)
+    if phase == 0u8 { return step.read_sample() }
+    if phase == 1u8 {
+        let raw = bk.rm_sample_value(reply)
+        if raw < 0i32 { return bk.fail_errno(71u16) }
+        if raw < 64i32 { return step.write_gain(bk.rm_gain(5u8)) }
+        return step.write_gain(bk.rm_gain(2u8))
+    }
+    if phase == 2u8 && bk.rm_gain_written(reply) { return step.read_gain() }
+    if phase == 3u8 {
+        let gain = bk.rm_gain_value(reply)
+        if gain >= 0i32 { return bk.finish(gain) }
+    }
+    bk.fail_errno(71u16)
+}

@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_ind_calibration
+
+@c_fn("bk_ind_calibration_v1", signal_safe: true)
+pub fn bk_ind_calibration_v1(event: u64, reply: u64) -> u64 {
+    if bk.industrial_start(event, reply) { return bk.industrial_raw() }
+    if !bk.industrial_conversion_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.industrial_has_raw(reply) {
+        let counts = bk.industrial_counts(reply)
+        if counts < 10i32 || counts > 14i32 { return bk.fail_errno(34u16) }
+        return bk.industrial_offset(reply)
+    }
+    if bk.industrial_has_offset(reply) {
+        if bk.industrial_offset_counts(reply) != 2i32 { return bk.fail_errno(34u16) }
+        return bk.industrial_scale(reply)
+    }
+    if bk.industrial_has_scale(reply) {
+        if !bk.industrial_ratio(reply, 3u8, 2u8) { return bk.fail_errno(34u16) }
+        return bk.industrial_convert(reply)
+    }
+    let mv = bk.industrial_mv(reply)
+    if mv < 0i32 { return 0u64 }
+    bk.finish(mv)
+}

@@ -55,3 +55,11 @@ obj-$(CONFIG_SAMPLE_BLOOD_BLOCK_KUNIT_TEST) += block_test/
 obj-$(CONFIG_SAMPLE_BLOOD_NETWORK_KUNIT_TEST) += network/
 obj-$(CONFIG_SAMPLE_BLOOD_CPUPOLICY_KUNIT_TEST) += cp_capacity/ cp_budget/ cp_policy_test/
 obj-$(CONFIG_SAMPLE_BLOOD_FWCTL_KUNIT_TEST) += fwctl_capacity/ fwctl_health/ fwctl_test/
+ifdef CONFIG_SAMPLE_BLOOD_REGMAP_KUNIT_TEST
+obj-$(CONFIG_BLOOD_GUEST_REGMAP) += rm_gain/ rm_alarm/
+obj-y += rm_test/
+endif
+obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_KUNIT_TEST) += industrial_data/ industrial_calibration/ industrial_test/
+obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST) += industrial_test/
+obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += rm_gain/ rm_alarm/
+obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += industrial_data/ industrial_calibration/ sensor_chain/
