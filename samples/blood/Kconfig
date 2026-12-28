@@ -458,4 +458,18 @@ config SAMPLE_BLOOD_FENCE_KUNIT_TEST
 	  Exercise independent reader and writer policies in a disposable
 	  offline x86-64 software TCG guest only.
 
+config SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST
+	bool "Blood context ownership and completed hook results"
+	depends on BLOOD_TCG_FIXTURES && X86_64 && SAMPLES && KUNIT=y
+	depends on !ANDROID_BINDER_IPC && !ANDROID_BINDER_IPC_RUST
+	default n
+	help
+	  Private built-in tests for disposable offline software TCG only.
+	  No devices, credentials, Binder calls or security policy changes.
+
+config SAMPLE_BLOOD_TABLE_OWNER_KUNIT_TEST
+	bool "Blood private table ownership tests"
+	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_TABLE_OWNER
+	default n
+
 endif # BLOOD

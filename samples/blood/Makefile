@@ -64,3 +64,7 @@ obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST) += industrial_test/
 obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += rm_gain/ rm_alarm/
 obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += industrial_data/ industrial_calibration/ sensor_chain/
 obj-$(CONFIG_SAMPLE_BLOOD_FENCE_KUNIT_TEST) += fence_reader/ fence_writer/ fence_test/
+obj-$(CONFIG_SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST) += context_size/
+obj-$(CONFIG_SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST) += context_presence/
+obj-$(CONFIG_SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST) += context_test/
+obj-$(CONFIG_SAMPLE_BLOOD_TABLE_OWNER_KUNIT_TEST) += table_sizes/ table_width/ table_test/

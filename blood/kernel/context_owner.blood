@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// No handle in this value. Only C owns a release obligation.
+pub struct ContextStatus { priv code: i32 }
+pub struct BinderResult { priv code: i32 }
+
+fn context_envelope(event: u64) -> bool {
+    version(event) == 1u8 && entry(event) == 0xb2u8 && bus(event) == 0xb2u8 &&
+        saved(event) == 0u16 && flags(event) == 0u8
+}
+
+fn context_reply(reply: u64, op: u8) -> bool {
+    previous_op(reply) == op && previous_role(reply) == 50u8 &&
+        (reply >> 32u64).to_u16() == 0u16
+}
+
+pub fn context_start(event: u64, reply: u64) -> bool {
+    context_envelope(event) && channel(event) == 0u8 && pc(event) == 0u8 && reply == 0u64
+}
+
+pub fn context_acquire() -> u64 { request(0x10u8, 50u8, 1u8, 0u16, 0u32) }
+
+pub fn context_status(event: u64, reply: u64) -> ContextStatus {
+    if !context_envelope(event) || channel(event) != 0u8 || pc(event) != 1u8 ||
+        !context_reply(reply, 0x10u8) || result(reply) < -4095i32 || result(reply) > 65i32 {
+        return ContextStatus { code: -71i32 }
+    }
+    ContextStatus { code: result(reply) }
+}
+
+pub fn ContextStatus.owned(s: ContextStatus) -> bool { s.code >= 0i32 }
+pub fn ContextStatus.no_provider(s: ContextStatus) -> bool { s.code == -95i32 }
+pub fn ContextStatus.empty(s: ContextStatus) -> bool { s.code == 0i32 }
+pub fn ContextStatus.over_limit(s: ContextStatus) -> bool { s.code == 65i32 }
+pub fn ContextStatus.length(s: ContextStatus) -> i32 {
+    if s.over_limit() { return 64i32 }
+    s.code
+}
+
+@overflow(wrap)
+pub fn ContextStatus.failure(s: ContextStatus) -> u64 {
+    if s.owned() { return 0u64 }
+    fail_errno((0i32 - s.code).to_u16())
+}
+
+// Hand back ownership before publishing a bounded application summary.
+pub fn ContextStatus.release(s: ContextStatus, summary: i32) -> u64 {
+    if !s.owned() || summary < 0i32 || summary > 64i32 { return 0u64 }
+    request(0xe0u8, 50u8, 2u8, 0u16, summary.to_u32())
+}
+
+pub fn context_released(event: u64, reply: u64) -> bool {
+    context_envelope(event) && channel(event) == 0u8 && pc(event) == 2u8 &&
+        context_reply(reply, 0xe0u8) && result(reply) >= 0i32 && result(reply) <= 64i32
+}
+
+pub fn context_complete(event: u64, reply: u64) -> u64 {
+    if !context_released(event, reply) { return 0u64 }
+    finish(result(reply))
+}
+
+// A separate, terminal notification. There is no request to invoke a hook.
+pub fn binder_notification(event: u64) -> bool {
+    context_envelope(event) && channel(event) >= 1u8 && channel(event) <= 4u8 &&
+        pc(event) == 1u8
+}
+
+pub fn binder_result(event: u64, reply: u64) -> BinderResult {
+    if !binder_notification(event) || !context_reply(reply, 0xe1u8) ||
+        result(reply) < -4095i32 || result(reply) > 0i32 {
+        return BinderResult { code: -71i32 }
+    }
+    BinderResult { code: result(reply) }
+}
+
+pub fn BinderResult.denied(r: BinderResult) -> bool { r.code < 0i32 }
+pub fn BinderResult.status(r: BinderResult) -> i32 { r.code }
+
+@overflow(wrap)
+pub fn BinderResult.propagate_result(r: BinderResult) -> u64 {
+    if r.denied() { return fail_errno((0i32 - r.code).to_u16()) }
+    finish(0i32)
+}

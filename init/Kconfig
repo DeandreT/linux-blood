@@ -2316,6 +2316,25 @@ config BLOOD_TCG_FIXTURES
 	  No host storage, shared filesystem, passthrough or external inputs.
 	  Requires the hypervisor feature and primary TCG CPUID signature.
 
+config BLOOD_GUEST_TABLE_OWNER
+	bool "Blood private empty IOMMU table owner"
+	depends on BLOOD_TCG_FIXTURES && PREEMPT_COUNT && !PREEMPT_RT
+	depends on !DEBUG_KOBJECT_RELEASE && !PCI && !MODULES
+	default n
+	help
+	  Validate bounded format requests in an isolated software TCG guest.
+	  Without the separate allocator option, construction is unsupported.
+
+config BLOOD_GUEST_TABLE_LPAE
+	bool "Allow private coherent LPAE root allocation"
+	depends on BLOOD_GUEST_TABLE_OWNER && X86_64 && COMPILE_TEST
+	depends on IOMMU_SUPPORT && IOMMU_IO_PGTABLE_LPAE=y
+	depends on !IOMMU_IO_PGTABLE_LPAE_KUNIT_TEST && !IOMMU_DEFAULT_PASSTHROUGH
+	depends on !INTEL_IOMMU && !AMD_IOMMU && !VIRTIO_IOMMU
+	default n
+	help
+	  Use only the CPU-independent empty-table allocator. No IOMMU driver.
+
 config BLOOD_GUEST_IRQ
 	bool "Blood simulated guest interrupts"
 	depends on BLOOD=y && KUNIT=y && X86_64 && X86_LOCAL_APIC

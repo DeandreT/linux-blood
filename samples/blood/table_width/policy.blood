@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_geometry
+
+// Require a stage-two format with equal 48-bit widths.
+@c_fn("bk_geometry_v1", signal_safe: true)
+pub fn bk_geometry_v1(event: u64, reply: u64) -> u64 {
+    if !bk.table_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.pc(event)
+    if step == 0u8 { return bk.table_lpae_s2(48u8, bk.table_sizes(true, true, false)) }
+    if bk.table_planning(event) { return bk.table_done(reply) }
+    if step == 1u8 { return bk.table_open() }
+    if step == 2u8 { return bk.table_stage(event) }
+    if step == 3u8 {
+        if bk.result(reply) != 2i32 { return bk.fail_errno(22u16) }
+        return bk.table_input_bits(event)
+    }
+    if bk.result(reply) != 48i32 { return bk.fail_errno(34u16) }
+    if step == 4u8 { return bk.table_output_bits(event) }
+    if step == 5u8 { return bk.table_release(event) }
+    bk.table_done(reply)
+}

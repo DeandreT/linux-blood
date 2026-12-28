@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn table_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0xb3u8 || bus(event) != 0xb3u8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 || pc(event) > 7u8 ||
+        channel(event) < 1u8 || channel(event) > 2u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 51u8 && previous_op(reply) >= 0xf0u8 &&
+        previous_op(reply) <= 0xf3u8 && (reply >> 32u64).to_u16() == 0u16 &&
+        result(reply) >= -4095i32 && result(reply) <= 48i32
+}
+
+pub fn table_planning(event: u64) -> bool { channel(event) == 1u8 }
+
+// A required 4 KiB base, optional blocks and an optional 16 KiB alternative.
+pub fn table_sizes(block_2m: bool, block_1g: bool, alt_16k: bool) -> u8 {
+    let medium = if block_2m { 2u8 } else { 0u8 }
+    let large = if block_1g { 4u8 } else { 0u8 }
+    let alt = if alt_16k { 8u8 } else { 0u8 }
+    1u8 | medium | large | alt
+}
+
+fn table_config(stage: u8, bits: u8, sizes: u8) -> u64 {
+    if (bits != 36u8 && bits != 48u8) || sizes > 15u8 || (sizes & 1u8) == 0u8 {
+        return 0u64
+    }
+    request(0xf0u8, 51u8, 1u8, 0u16,
+        (stage.to_u32() << 16u32) | (bits.to_u32() << 8u32) | sizes.to_u32())
+}
+
+pub fn table_lpae_s1(bits: u8, sizes: u8) -> u64 { table_config(1u8, bits, sizes) }
+pub fn table_lpae_s2(bits: u8, sizes: u8) -> u64 { table_config(2u8, bits, sizes) }
+pub fn table_open() -> u64 { request(0xf1u8, 51u8, 2u8, 0u16, 0u32) }
+
+@overflow(wrap)
+fn table_step(event: u64, op: u8, key: u32) -> u64 {
+    if pc(event) < 2u8 || pc(event) >= 7u8 { return 0u64 }
+    request(op, 51u8, pc(event) + 1u8, 0u16, key)
+}
+
+pub fn table_stage(event: u64) -> u64 { table_step(event, 0xf2u8, 1u32) }
+pub fn table_input_bits(event: u64) -> u64 { table_step(event, 0xf2u8, 2u32) }
+pub fn table_output_bits(event: u64) -> u64 { table_step(event, 0xf2u8, 3u32) }
+pub fn table_page_sizes(event: u64) -> u64 { table_step(event, 0xf2u8, 4u32) }
+pub fn table_release(event: u64) -> u64 { table_step(event, 0xf3u8, 0u32) }
+
+pub fn table_has_sizes(reply: u64, required: u8) -> bool {
+    if previous_role(reply) != 51u8 || previous_op(reply) != 0xf2u8 ||
+        result(reply) < 1i32 || result(reply) > 7i32 { return false }
+    (result(reply).to_u8() & required) == required
+}
+
+pub fn table_done(reply: u64) -> u64 {
+    if previous_role(reply) != 51u8 || (previous_op(reply) != 0xf0u8 &&
+        previous_op(reply) != 0xf3u8) || result(reply) <= 0i32 { return 0u64 }
+    finish(result(reply))
+}

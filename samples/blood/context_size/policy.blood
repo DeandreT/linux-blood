@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_context_size
+
+@c_fn("bk_context_size_v1", signal_safe: true)
+pub fn bk_context_size_v1(event: u64, reply: u64) -> u64 {
+    if bk.binder_notification(event) {
+        return bk.binder_result(event, reply).propagate_result()
+    }
+    if bk.context_start(event, reply) { return bk.context_acquire() }
+    if bk.context_released(event, reply) { return bk.context_complete(event, reply) }
+    let ctx = bk.context_status(event, reply)
+    if ctx.no_provider() { return ctx.failure() }
+    if !ctx.owned() { return ctx.failure() }
+    if ctx.over_limit() { return bk.fail_errno(75u16) }
+    ctx.release(ctx.length())
+}

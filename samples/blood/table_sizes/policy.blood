@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_granules
+
+// Offer both granules; require the 2 MiB block option to survive selection.
+@c_fn("bk_granules_v1", signal_safe: true)
+pub fn bk_granules_v1(event: u64, reply: u64) -> u64 {
+    if !bk.table_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.pc(event)
+    if step == 0u8 { return bk.table_lpae_s1(36u8, bk.table_sizes(true, false, true)) }
+    if bk.table_planning(event) { return bk.table_done(reply) }
+    if step == 1u8 { return bk.table_open() }
+    if step == 2u8 { return bk.table_page_sizes(event) }
+    if step == 3u8 {
+        if !bk.table_has_sizes(reply, bk.table_sizes(true, false, false)) {
+            return bk.fail_errno(95u16)
+        }
+        return bk.table_release(event)
+    }
+    bk.table_done(reply)
+}

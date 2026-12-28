@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_context_presence
+
+@c_fn("bk_context_presence_v1", signal_safe: true)
+pub fn bk_context_presence_v1(event: u64, reply: u64) -> u64 {
+    if bk.binder_notification(event) {
+        let outcome = bk.binder_result(event, reply)
+        if outcome.denied() { return outcome.propagate_result() }
+        return bk.finish(0i32)
+    }
+    if bk.context_start(event, reply) { return bk.context_acquire() }
+    if bk.context_released(event, reply) { return bk.context_complete(event, reply) }
+    let ctx = bk.context_status(event, reply)
+    if !ctx.owned() { return ctx.failure() }
+    if ctx.empty() { return ctx.release(0i32) }
+    ctx.release(1i32)
+}
