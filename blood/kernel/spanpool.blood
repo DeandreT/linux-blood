@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Offsets, lengths and minimum alignment are in 4 KiB units. Tickets live
+// only within this invocation. Zero denotes a refused exact reservation.
+pub fn spanpool_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0xc7u8 || bus(event) != 0xc7u8 ||
+        flags(event) != 0u8 || saved(event) > 7u16 { return false }
+    if pc(event) == 0u8 { return saved(event) == 0u16 && reply == 0u64 }
+    let tag = reply >> 32u64
+    tag == 0xf0470000u64 || tag == 0xf1470000u64
+}
+
+pub fn spanpool_reserve(first: u8, units: u8, align: u8, keep: u16, next: u8) -> u64 {
+    let arg = (first.to_u32() << 16u32) | (units.to_u32() << 8u32) | align.to_u32()
+    request(0xf0u8, 71u8, next, keep, arg)
+}
+
+pub fn spanpool_ticket(reply: u64) -> u16 {
+    if reply >> 32u64 != 0xf0470000u64 || failed(reply) { return 0u16 }
+    (reply >> 8u64).to_u16()
+}
+
+pub fn spanpool_free(reply: u64) -> u8 { reply.to_u8() }
+
+pub fn spanpool_complete(ticket: u16, next: u8) -> u64 {
+    request(0xf1u8, 71u8, next, ticket, ticket.to_u32())
+}

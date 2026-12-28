@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_spanpool
+
+// A small record, a full spool, an expired completion, or two queued records.
+@c_fn("bk_spool_v1", signal_safe: true)
+pub fn bk_spool_v1(event: u64, reply: u64) -> u64 {
+    if !bk.spanpool_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let mode = bk.channel(event)
+    if mode == 0u8 || mode > 4u8 { return bk.fail_errno(22u16) }
+    let step = bk.pc(event)
+    if step == 0u8 {
+        if mode == 1u8 { return bk.spanpool_reserve(3u8, 7u8, 1u8, 0u16, 1u8) }
+        if mode == 4u8 { return bk.spanpool_reserve(0u8, 4u8, 4u8, 0u16, 1u8) }
+        return bk.spanpool_reserve(0u8, 16u8, 1u8, 0u16, 1u8)
+    }
+    let ticket = bk.spanpool_ticket(reply)
+    let free = bk.spanpool_free(reply)
+    if step == 1u8 {
+        if ticket == 0u16 { return bk.fail_errno(28u16) }
+        if mode == 1u8 { return bk.spanpool_complete(ticket, 2u8) }
+        if mode == 4u8 && free >= 4u8 {
+            return bk.spanpool_reserve(8u8, 4u8, 4u8, ticket, 2u8)
+        }
+        if free != 0u8 { return bk.fail_errno(71u16) }
+        return bk.spanpool_reserve(0u8, 1u8, 1u8, ticket, 2u8)
+    }
+    if step == 2u8 {
+        if mode == 4u8 && ticket == 0u16 { return bk.fail_errno(28u16) }
+        if mode == 1u8 || mode == 4u8 { return bk.finish(free.to_i32()) }
+        // Only a full spool with a refused additional record may rotate.
+        if ticket != 0u16 || free != 0u8 { return bk.fail_errno(71u16) }
+        return bk.spanpool_complete(bk.saved(event), 3u8)
+    }
+    if step == 3u8 && free == 16u8 {
+        return bk.spanpool_reserve(0u8, 16u8, 1u8, bk.saved(event), 4u8)
+    }
+    if step == 4u8 && ticket != 0u16 && ticket != bk.saved(event) {
+        if mode == 3u8 { return bk.spanpool_complete(bk.saved(event), 5u8) }
+        return bk.spanpool_complete(ticket, 5u8)
+    }
+    if step == 5u8 && mode == 2u8 { return bk.finish(free.to_i32()) }
+    bk.fail_errno(71u16)
+}

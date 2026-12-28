@@ -520,4 +520,19 @@ config SAMPLE_BLOOD_PLATFORM_OF_KUNIT_TEST
 	  Match a private compatible string and choose between two copied
 	  rates. No device or driver registration. Offline software TCG only.
 
+config SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST
+	bool "Blood logical RAM span reservations (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && HAS_IOMEM && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !NET && !ACPI && !SYSFS && !DEBUG_FS
+	depends on !DRM && !FB && !GPU_BUDDY_KUNIT_TEST && !KUNIT_ALL_TESTS
+	depends on !KUNIT_AUTORUN_ENABLED && !IOMMU_SUPPORT && !OF
+	depends on !COMPILE_TEST && !DEBUG_KOBJECT_RELEASE
+	select GPU_BUDDY
+	default n
+	help
+	  Exercise exact logical offsets in a private 64 KiB RAM pool.
+	  No device, display or external client. Only for a disposable
+	  headless software TCG guest with no external inputs.
+
 endif # BLOOD

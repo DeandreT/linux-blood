@@ -35,6 +35,16 @@
 
 static struct kmem_cache *slab_blocks;
 
+#ifdef CONFIG_SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST
+#include <linux/blood/spanpool.h>
+
+/* The built-in cache has a single initializer and no live teardown. */
+bool bk_spanpool_ready(void)
+{
+	return READ_ONCE(slab_blocks) != NULL;
+}
+#endif
+
 static unsigned int
 gpu_buddy_block_state(struct gpu_buddy_block *block)
 {
