@@ -14,6 +14,34 @@ fn allocate(event: u64, reply: u64) -> u64 {
     0u64
 }
 
+// Channel 5 returns the checked first ID above the granted length.
+priv fn finish_bitmap_run(first: i32, length: u8) -> u64 {
+    bk.finish(first * 256i32 + length.to_i32())
+}
+
+// Prefer eight adjacent slots. Retry once only on a checked miss.
+fn allocate_run(event: u64, reply: u64) -> u64 {
+    let pc = bk.pc(event)
+    if pc == 0u8 && bk.saved(event) == 0u16 && reply == 0u64 {
+        return bk.bitmap_try_acquire_run(0u8, 8u8, 1u8)
+    }
+    if pc == 1u8 {
+        if bk.bitmap_run_acquired(event, reply, 0u8, 8u8) {
+            return finish_bitmap_run(bk.collection_value(reply), 8u8)
+        }
+        if bk.bitmap_run_no_fit(event, reply) {
+            return bk.bitmap_try_acquire_run(0u8, 1u8, 2u8)
+        }
+    }
+    if pc == 2u8 {
+        if bk.bitmap_run_acquired(event, reply, 0u8, 1u8) {
+            return finish_bitmap_run(bk.collection_value(reply), 1u8)
+        }
+        if bk.bitmap_run_no_fit(event, reply) { return bk.fail_errno(28u16) }
+    }
+    0u64
+}
+
 // Move a batch behind the urgent entry and consume the head in one grant.
 fn queue(pc: u8, reply: u64) -> u64 {
     if pc == 0u8 { return bk.list_stage(8u8, 80u8, 1u8) }
@@ -32,6 +60,7 @@ pub fn bk_slots_step_v1(event: u64, reply: u64) -> u64 {
     if bk.failed(reply) { return bk.propagate(reply) }
     let channel = bk.channel(event)
     let pc = bk.pc(event)
+    if channel == 5u8 { return allocate_run(event, reply) }
     if channel == 0u8 { return allocate(event, reply) }
     if channel == 1u8 { return queue(pc, reply) }
     if channel == 2u8 {
@@ -44,6 +73,10 @@ pub fn bk_slots_step_v1(event: u64, reply: u64) -> u64 {
         if pc == 0u8 { return bk.xa_insert(9u8, 23u8, 1u8) }
         if pc == 1u8 { return bk.xa_get(9u8, 2u8) }
         if pc == 2u8 { return bk.finish(bk.collection_value(reply)) }
+    }
+    if channel == 4u8 {
+        if pc == 0u8 { return bk.maple_allocate(1u8, 3u8, 65u8, 1u8) }
+        if pc == 1u8 { return bk.finish(bk.collection_key(reply)) }
     }
     0u64
 }

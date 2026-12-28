@@ -39,5 +39,14 @@ pub fn bk_index_step_v1(event: u64, reply: u64) -> u64 {
         if pc == 0u8 { return bk.xa_get(9u8, 1u8) }
         if pc == 1u8 { return bk.finish(bk.collection_value(reply)) }
     }
+    if channel == 4u8 {
+        if pc == 0u8 { return bk.maple_allocate(253u8, 3u8, 66u8, 1u8) }
+        if pc == 1u8 && bk.maple_allocated(event, reply, 253u8, 255u8, 66u8) {
+            return bk.maple_get(254u8, 2u8)
+        }
+        if pc == 2u8 && bk.maple_looked_up(event, reply, 253u8, 255u8, 66u8) {
+            return bk.finish(bk.collection_value(reply))
+        }
+    }
     0u64
 }

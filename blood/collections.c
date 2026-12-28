@@ -265,6 +265,8 @@ static int bk_store_record(struct bk_collection *owner, struct bk_store *s,
 		bk_free_record(owner, old);
 	} else {
 		s->count++;
+		if (cmd == BK_MAPLE_ALLOCATE)
+			ret = bk_pack(r);
 	}
 	return ret;
 }
@@ -331,6 +333,20 @@ static struct bk_store *bk_copy(struct bk_collection *owner)
 fail:
 	bk_store_free(owner, dst);
 	return ERR_PTR(ret);
+}
+
+static int bk_bitmap_try_acquire_run(struct bk_store *s, unsigned int start, unsigned int length)
+{
+	unsigned long id;
+
+	if (!length || start >= s->size)
+		return -ERANGE;
+	id = bitmap_find_next_zero_area(s->bits, s->size, start, length, 0);
+	if (id + length > s->size)
+		return BK_BITMAP_NO_FIT;
+	bitmap_set(s->bits, id, length);
+	s->count += length;
+	return id;
 }
 
 static int bk_bitmap_op(struct bk_collection *owner, unsigned int cmd, unsigned int key)
@@ -428,12 +444,35 @@ static int bk_position(struct bk_collection *owner, bool next, unsigned long key
 	return r ? bk_pack(r) : BK_COLLECTION_END;
 }
 
+/* Skip entire ranges. A candidate past the last key must still represent 256. */
+static int bk_maple_allocate(struct bk_collection *owner, unsigned int first, u8 length, u8 value)
+{
+	struct bk_store *s = owner->active;
+
+	if (!length)
+		return -ERANGE;
+	while (first + length <= U8_MAX + 1) {
+		unsigned long index = first;
+		unsigned int last = first + length - 1;
+		struct bk_record *r = mt_find(&s->mt, &index, U8_MAX);
+
+		if (!r || r->first > last)
+			return bk_store_record(owner, s, first, last, value, BK_MAPLE_ALLOCATE);
+		first = r->last + 1;
+	}
+	return -ENOSPC;
+}
+
 static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
 {
 	struct bk_store *s = owner->active;
 	struct bk_record *r;
 	u8 first = arg >> 16, last = arg >> 8, value = arg;
 
+	if (cmd == BK_BITMAP_TRY_ACQUIRE_RUN)
+		return value ? -EPROTO : bk_bitmap_try_acquire_run(s, first, last);
+	if (cmd == BK_MAPLE_ALLOCATE)
+		return bk_maple_allocate(owner, first, last, value);
 	if (cmd == BK_COUNT)
 		return arg ? -EPROTO : (int)s->count;
 	if (cmd == BK_NEXT)
@@ -532,7 +571,10 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 {
 	struct bk_store *s;
 
-	if (!rights || (rights & ~BK_COLLECTION_ALL))
+	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
+				   BK_COLLECTION_BITMAP_RUN)) ||
+	    ((rights & BK_COLLECTION_BITMAP_RUN) && owner->kind != BK_BITMAP) ||
+	    ((rights & BK_COLLECTION_MAPLE_ALLOCATE) && owner->kind != BK_MAPLE))
 		return -EINVAL;
 	if (READ_ONCE(owner->closing))
 		return -ENODEV;
@@ -583,7 +625,9 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	}
 	if (req->op != owner->kind || req->role != BK_COLLECTION_ROLE ||
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
-	    cmd < BK_INSERT || cmd > BK_COUNT || req->arg > 0xffffff)
+	    cmd < BK_INSERT || cmd > BK_BITMAP_TRY_ACQUIRE_RUN || req->arg > 0xffffff ||
+	    (cmd == BK_BITMAP_TRY_ACQUIRE_RUN && owner->kind != BK_BITMAP) ||
+	    (cmd == BK_MAPLE_ALLOCATE && owner->kind != BK_MAPLE))
 		return -EPROTO;
 	if (!(owner->rights & BIT(cmd)))
 		return -EACCES;

@@ -19,6 +19,26 @@ pub fn bitmap_acquire(start: u8, resume: u8) -> u64 {
 pub fn bitmap_acquired(event: u64, reply: u64) -> bool {
     saved(event) == 7u16 && (reply >> 8u64) == 0xf0130000000000u64
 }
+pub fn bitmap_try_acquire_run(start: u8, length: u8, resume: u8) -> u64 {
+    request(0xf0u8, 19u8, resume, 14u16,
+        (start.to_u32() << 16u32) | (length.to_u32() << 8u32))
+}
+
+priv fn bitmap_run_reply(event: u64, reply: u64) -> bool {
+    collection_event(event) && pc(event) > 0u8 && pc(event) < 8u8 &&
+        saved(event) == 14u16 && (reply >> 32u64) == 0xf0130000u64
+}
+
+pub fn bitmap_run_acquired(event: u64, reply: u64, start: u8, length: u8) -> bool {
+    if !bitmap_run_reply(event, reply) || length == 0u8 { return false }
+    let id = result(reply)
+    id >= start.to_i32() && id <= 255i32 - length.to_i32()
+}
+
+pub fn bitmap_run_no_fit(event: u64, reply: u64) -> bool {
+    bitmap_run_reply(event, reply) && result(reply) == 256i32
+}
+
 pub fn bitmap_used(id: u8, resume: u8) -> u64 {
     collection_op(0xf0u8, 3u16, id, 0u8, resume)
 }
@@ -92,6 +112,10 @@ pub fn maple_insert_range(first: u8, last: u8, value: u8, resume: u8) -> u64 {
     request(0xf3u8, 19u8, resume, 1u16,
         (first.to_u32() << 16u32) | (last.to_u32() << 8u32) | value.to_u32())
 }
+pub fn maple_allocate(first: u8, length: u8, value: u8, resume: u8) -> u64 {
+    request(0xf3u8, 19u8, resume, 13u16,
+        (first.to_u32() << 16u32) | (length.to_u32() << 8u32) | value.to_u32())
+}
 pub fn maple_get(index: u8, resume: u8) -> u64 {
     collection_op(0xf3u8, 3u16, index, 0u8, resume)
 }
@@ -149,6 +173,23 @@ pub fn collection_key(reply: u64) -> i32 {
 pub fn maple_last(reply: u64) -> i32 {
     if previous_op(reply) != 0xf3u8 || collection_key(reply) < 0i32 { return -71i32 }
     (reply >> 8u64).to_u8().to_i32()
+}
+
+// Match a continuation, never a start event, error, or iterator end.
+priv fn maple_record_is(event: u64, reply: u64, command: u16, first: u8, last: u8, value: u8) -> bool {
+    collection_event(event) && pc(event) > 0u8 && pc(event) < 8u8 &&
+        saved(event) == command && first <= last &&
+        maple_last(reply) == last.to_i32() &&
+        collection_key(reply) == first.to_i32() &&
+        collection_value(reply) == value.to_i32()
+}
+
+pub fn maple_allocated(event: u64, reply: u64, first: u8, last: u8, value: u8) -> bool {
+    maple_record_is(event, reply, 13u16, first, last, value)
+}
+
+pub fn maple_looked_up(event: u64, reply: u64, first: u8, last: u8, value: u8) -> bool {
+    maple_record_is(event, reply, 3u16, first, last, value)
 }
 
 // For bitmap IDs, counts, and the value byte of a returned record.

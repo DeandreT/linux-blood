@@ -68,6 +68,117 @@ out:
 	bk_steps(owner, kind, BK_COLLECTION_ALL, steps, ARRAY_SIZE(steps)); \
 })
 
+static void bk_bitmap_runs(struct kunit *test)
+{
+	struct bk_collection *ids = bk_new(test, BK_BITMAP, 19);
+	struct bk_collection *empty = bk_new(test, BK_BITMAP, 8);
+	struct bk_collection *edge = bk_new(test, BK_BITMAP, 255);
+	const struct bk_action prefix = { BK_BITMAP_TRY_ACQUIRE_RUN, 0, 247 };
+	struct bk_collection *wide = bk_new(test, BK_BITMAP, 255);
+	struct bk_collection *list = bk_new(test, BK_LIST, 2);
+	const u32 run = BK_COLLECTION_BITMAP_RUN;
+	const struct bk_action zero = { BK_BITMAP_TRY_ACQUIRE_RUN, 0, 0 };
+	const struct bk_action bad = { BK_BITMAP_TRY_ACQUIRE_RUN, 0, 1, 1 };
+	const struct bk_action past = { BK_BITMAP_TRY_ACQUIRE_RUN, 19, 1 };
+	const struct bk_action eight = { BK_BITMAP_TRY_ACQUIRE_RUN, 0, 8 };
+	const struct bk_action tail = { BK_BITMAP_TRY_ACQUIRE_RUN, 247, 8 };
+	const struct bk_action short_tail = { BK_BITMAP_TRY_ACQUIRE_RUN, 248, 8 };
+	const struct bk_action stale[] = {
+		{ BK_SEEK }, { BK_BITMAP_TRY_ACQUIRE_RUN, 0, 8 }, { BK_NEXT },
+	};
+	struct bk_call call = { .entry = BK_COLLECTION_ENTRY, .bus = BK_COLLECTION_BUS };
+	struct bk_request req = {
+		.op = BK_BITMAP, .role = BK_COLLECTION_ROLE, .saved = BK_BITMAP_TRY_ACQUIRE_RUN,
+		.arg = 8 << 8, .resume = 1,
+	};
+	int id, forged;
+	unsigned int i;
+	s32 value = -1;
+
+	KUNIT_EXPECT_EQ(test, bk_slots(ids, 5, BK_COLLECTION_READ, true, &value), -EACCES);
+	KUNIT_EXPECT_EQ(test, bk_slots(ids, 5, BK_COLLECTION_ALL, true, &value), -EACCES);
+	KUNIT_EXPECT_EQ(test, bk_slots(list, 5, run, true, &value), -EINVAL);
+	KUNIT_EXPECT_EQ(test, bk_steps(list, BK_LIST, BK_COLLECTION_ALL, &eight, 1), -EPROTO);
+	KUNIT_EXPECT_EQ(test, value, -1);
+	KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, run, &zero, 1), -ERANGE);
+	KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, run, &bad, 1), -EPROTO);
+	KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, run, &past, 1), -ERANGE);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_INSERT, 3 }, { BK_INSERT, 7 }), 7);
+
+	/* A forged Finish after a real mutation must discard the entire clone. */
+	KUNIT_ASSERT_EQ(test, bk_collection_begin(ids, 0, run, true), 0);
+	id = bk_collection_dispatch(ids, &call, &req);
+	bk_resume(&call, &req, id);
+	call.reply ^= 1;
+	req = (struct bk_request) { .op = BK_OP_FINISH };
+	forged = bk_collection_dispatch(ids, &call, &req);
+	bk_collection_end(ids, forged);
+	KUNIT_ASSERT_EQ(test, id, 8);
+	KUNIT_EXPECT_EQ(test, forged, -EPROTO);
+	KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, run | BK_COLLECTION_READ,
+				      stale, ARRAY_SIZE(stale)), -ESTALE);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_COUNT }), 2);
+	for (i = 8; i < 16; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, i }), 0);
+
+	KUNIT_ASSERT_EQ(test, bk_slots(ids, 5, run, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value >> 8, 8);
+	KUNIT_EXPECT_EQ(test, value & 0xff, 8);
+	for (i = 0; i < 19; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, i }),
+				i == 3 || (i >= 7 && i <= 15));
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_COUNT }), 10);
+	/* Nine free bits, split into three holes of three. */
+	KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, run, &eight, 1), BK_BITMAP_NO_FIT);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_COUNT }), 10);
+	KUNIT_ASSERT_EQ(test, bk_slots(ids, 5, run, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value >> 8, 0);
+	KUNIT_EXPECT_EQ(test, value & 0xff, 1);
+	for (i = 0; i < 19; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, i }),
+				i == 0 || i == 3 || (i >= 7 && i <= 15));
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP }), 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, 1 }), 0);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_COUNT }), 11);
+	KUNIT_EXPECT_EQ(test, bk_collection_allocated(ids), 1U);
+
+	KUNIT_EXPECT_EQ(test, bk_steps(wide, BK_BITMAP, run, &short_tail, 1), BK_BITMAP_NO_FIT);
+	KUNIT_ASSERT_EQ(test, bk_steps(wide, BK_BITMAP, run, &tail, 1), 247);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(wide, BK_BITMAP, { BK_LOOKUP, 246 }), 0);
+	for (i = 247; i < 255; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(wide, BK_BITMAP, { BK_LOOKUP, i }), 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(wide, BK_BITMAP, { BK_COUNT }), 8);
+
+	/* Same first ID as the fallback above, but all eight bits belong to us. */
+	KUNIT_ASSERT_EQ(test, bk_slots(empty, 5, run, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value >> 8, 0);
+	KUNIT_EXPECT_EQ(test, value & 0xff, 8);
+	for (i = 0; i < 8; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(empty, BK_BITMAP, { BK_LOOKUP, i }), 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(empty, BK_BITMAP, { BK_COUNT }), 8);
+
+	/* Both widths can end at ID 254. Keep the high byte unsigned. */
+	KUNIT_ASSERT_EQ(test, bk_steps(edge, BK_BITMAP, run, &prefix, 1), 0);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_COUNT }), 247);
+	for (i = 247; i < 255; i++)
+		KUNIT_ASSERT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_LOOKUP, i }), 0);
+	KUNIT_ASSERT_EQ(test, bk_slots(edge, 5, run, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value >> 8, 247);
+	KUNIT_EXPECT_EQ(test, value & 0xff, 8);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_COUNT }), 255);
+	for (i = 246; i < 255; i++)
+		KUNIT_EXPECT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_LOOKUP, i }), 1);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_ERASE, 254 }), 254);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_COUNT }), 254);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_LOOKUP, 254 }), 0);
+	KUNIT_ASSERT_EQ(test, bk_slots(edge, 5, run, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value >> 8, 254);
+	KUNIT_EXPECT_EQ(test, value & 0xff, 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_LOOKUP, 253 }), 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_LOOKUP, 254 }), 1);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(edge, BK_BITMAP, { BK_COUNT }), 255);
+}
+
 static void bk_bitmap_test(struct kunit *test)
 {
 	struct bk_collection *ids = bk_new(test, BK_BITMAP, 130);
@@ -84,12 +195,15 @@ static void bk_bitmap_test(struct kunit *test)
 	value = -1;
 	KUNIT_EXPECT_EQ(test, bk_slots(ids, 0, BK_COLLECTION_ALL, false, &value), -ENOSPC);
 	KUNIT_EXPECT_EQ(test, value, -1);
+	KUNIT_EXPECT_EQ(test, bk_slots(ids, 5, BK_COLLECTION_BITMAP_RUN, true, &value), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, value, -1);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, 3 }), -ERANGE);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_RESIZE, 130 }, { BK_LOOKUP, 2 }), 1);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_LOOKUP, 129 }), 0);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_INSERT, 2 }), -EEXIST);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_SEEK }, { BK_NEXT }), 1);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(ids, BK_BITMAP, { BK_COUNT }), 3);
+	bk_bitmap_runs(test);
 }
 
 static void bk_list_test(struct kunit *test)
@@ -134,6 +248,15 @@ static void bk_rbtree_test(struct kunit *test)
 static void bk_maple_test(struct kunit *test)
 {
 	struct bk_collection *mt = bk_new(test, BK_MAPLE, 5);
+	struct bk_collection *ranges = bk_new(test, BK_MAPLE, 12);
+	const u32 allocate = BK_COLLECTION_MAPLE_ALLOCATE;
+	const struct bk_action empty = { BK_MAPLE_ALLOCATE, 0, 0, 1 };
+	const struct bk_action past = { BK_MAPLE_ALLOCATE, 254, 3, 1 };
+	const struct bk_action tail = { BK_MAPLE_ALLOCATE, 255, 1, 255 };
+	const struct bk_action stale[] = {
+		{ BK_SEEK }, { BK_MAPLE_ALLOCATE, 1, 3, 65 }, { BK_NEXT },
+	};
+	unsigned int i;
 	s32 value;
 
 	KUNIT_ASSERT_EQ(test, bk_index(mt, 1, BK_COLLECTION_ALL, false, &value), 0);
@@ -148,6 +271,50 @@ static void bk_maple_test(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, BK_STEPS(mt, BK_MAPLE, { BK_INSERT, 250, 255, 0 },
 				      { BK_SEEK, 255 }, { BK_NEXT }), BK_COLLECTION_END);
 	KUNIT_EXPECT_EQ(test, bk_collection_allocated(mt), 2U);
+
+	/* Skip eight ranges before the first three-key hole. */
+	for (i = 0; i < 32; i += 4)
+		KUNIT_ASSERT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_INSERT, i, i + 1, 7 }), 0);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_INSERT, 34, 35, 8 }), 0);
+	value = -1;
+	KUNIT_EXPECT_EQ(test, bk_slots(ranges, 4, BK_COLLECTION_ALL, true, &value), -EACCES);
+	KUNIT_EXPECT_EQ(test, value, -1);
+	KUNIT_EXPECT_EQ(test, bk_steps(ranges, BK_MAPLE, allocate, &empty, 1), -ERANGE);
+	KUNIT_EXPECT_EQ(test, bk_steps(ranges, BK_MAPLE, allocate, &past, 1), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, bk_steps(ranges, BK_MAPLE, allocate | BK_COLLECTION_READ,
+				      stale, ARRAY_SIZE(stale)), -ESTALE);
+	KUNIT_EXPECT_EQ(test, bk_collection_allocated(ranges), 9U);
+	KUNIT_ASSERT_EQ(test, bk_slots(ranges, 4, allocate, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value, 30);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_LOOKUP, 31 }), 0x1e2041);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_ERASE, 31 }), 0x1e2041);
+	KUNIT_ASSERT_EQ(test, bk_slots(ranges, 4, allocate, true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value, 30);
+
+	/* Refuse the lookup after allocating on the clone. Nothing may commit. */
+	value = -1;
+	KUNIT_EXPECT_EQ(test, bk_index(ranges, 4, allocate, true, &value), -EACCES);
+	KUNIT_EXPECT_EQ(test, value, -1);
+	KUNIT_EXPECT_EQ(test, bk_collection_allocated(ranges), 10U);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_LOOKUP, 254 }), -ENOENT);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_LOOKUP, 31 }), 0x1e2041);
+	KUNIT_ASSERT_EQ(test, bk_index(ranges, 4, allocate | BIT(BK_LOOKUP), true, &value), 0);
+	KUNIT_EXPECT_EQ(test, value, 66);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_LOOKUP, 255 }), 0xfdff42);
+	KUNIT_EXPECT_EQ(test, bk_index(ranges, 4, allocate | BIT(BK_LOOKUP), true, &value),
+			-ENOSPC);
+	KUNIT_EXPECT_EQ(test, value, 66);
+	KUNIT_EXPECT_EQ(test, bk_collection_allocated(ranges), 11U);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_ERASE, 254 }), 0xfdff42);
+	KUNIT_EXPECT_EQ(test, bk_steps(ranges, BK_MAPLE, allocate, &tail, 1), 0xffffff);
+
+	/* Full record budget, but [36, 38] still fits before the next range. */
+	KUNIT_ASSERT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_INSERT, 40, 41, 9 }), 0);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_SEEK, 36 }), 0x282909);
+	KUNIT_ASSERT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_COUNT }), 12);
+	KUNIT_EXPECT_EQ(test, bk_slots(ranges, 4, allocate, true, &value), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, value, 66);
+	KUNIT_EXPECT_EQ(test, BK_STEPS(ranges, BK_MAPLE, { BK_COUNT }), 12);
 }
 
 static void bk_xarray_test(struct kunit *test)
@@ -224,6 +391,8 @@ static void bk_grant_test(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, bk_slots(xa, 0, BK_COLLECTION_ALL, false, &value), -EPROTO);
 	KUNIT_EXPECT_EQ(test, bk_slots(xa, 3, BK_COLLECTION_READ, false, &value), -EACCES);
 	KUNIT_EXPECT_EQ(test, bk_slots(xa, 3, BIT(BK_INSERT), false, &value), -EACCES);
+	KUNIT_EXPECT_EQ(test, bk_slots(xa, 3, BK_COLLECTION_MAPLE_ALLOCATE, true, &value),
+			-EINVAL);
 	KUNIT_EXPECT_EQ(test, value, -1);
 	KUNIT_EXPECT_EQ(test, bk_collection_allocated(xa), 0U);
 	KUNIT_EXPECT_EQ(test, BK_STEPS(xa, BK_XARRAY, { BK_STAGE, 4 }), -EPROTO);

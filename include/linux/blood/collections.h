@@ -30,10 +30,17 @@ enum bk_collection_command {
 	BK_SPLICE,
 	BK_UNLINK,
 	BK_COUNT,
+	BK_MAPLE_ALLOCATE,
+	BK_BITMAP_TRY_ACQUIRE_RUN,
 };
 
 #define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
+/* Keep the original grant fixed. Range allocation requires explicit opt-in. */
 #define BK_COLLECTION_ALL	GENMASK(BK_COUNT, BK_INSERT)
+#define BK_COLLECTION_MAPLE_ALLOCATE	BIT(BK_MAPLE_ALLOCATE)
+
+#define BK_COLLECTION_BITMAP_RUN	BIT(BK_BITMAP_TRY_ACQUIRE_RUN)
+#define BK_BITMAP_NO_FIT		256
 
 struct bk_collection;
 
