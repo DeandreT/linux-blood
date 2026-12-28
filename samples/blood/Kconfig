@@ -403,4 +403,8 @@ config SAMPLE_BLOOD_PHY_KUNIT_TEST
 	depends on !GPIOLIB && !RESET_CONTROLLER
 	depends on !DEBUG_TEST_DRIVER_REMOVE && !LED_TRIGGER_PHY && !PHYLIB_LEDS
 
+config SAMPLE_BLOOD_CPUPOLICY_KUNIT_TEST
+	bool "Blood guest frequency policy tests"
+	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_CPUPOLICY
+
 endif # BLOOD

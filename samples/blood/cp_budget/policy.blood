@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_cp_budget
+
+@c_fn("bk_cp_budget_v1", signal_safe: true)
+pub fn bk_cp_budget_v1(event: u64, reply: u64) -> u64 {
+    if !bk.cp_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if ch == 0u8 { return bk.cp_current_khz(1u8) }
+        if ch == 1u8 { return bk.cp_limits_mhz(1u16, 4095u16, 1u8) }
+        if ch == 2u8 { return bk.cp_suspend(1u8) }
+        if ch == 3u8 { return bk.cp_resume(1u8) }
+        if ch == 4u8 { return bk.cp_limits_mhz(1300u16, 1400u16, 1u8) }
+        if ch == 5u8 { return bk.cp_limits_mhz(900u16, 2100u16, 1u8) }
+        if ch == 6u8 { return bk.cp_fast_khz(1100000u32) }
+        return 0u64
+    }
+    if pc == 1u8 && ch == 0u8 && bk.result(reply) > 1600000i32 {
+        return bk.cp_limits_mhz(800u16, 1600u16, 2u8)
+    }
+    if pc == 1u8 && ch == 5u8 { return bk.cp_index(3u8, 2u8) }
+    bk.finish(bk.result(reply))
+}

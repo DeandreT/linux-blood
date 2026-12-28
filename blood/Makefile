@@ -9,3 +9,4 @@ obj-$(CONFIG_BLOOD_GUEST_IRQ) += blood_irq.o
 obj-$(CONFIG_BLOOD_GUEST_DMA) += blood_dma.o
 obj-$(CONFIG_BLOOD_POWER) += power.o
 obj-$(CONFIG_BLOOD_GUEST_BLOCK) += blood_block.o
+obj-$(CONFIG_BLOOD_GUEST_CPUPOLICY) += cpupolicy.o

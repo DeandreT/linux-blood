@@ -2351,6 +2351,13 @@ config BLOOD_GUEST_BLOCK
 	  Support private, bounded RAM disks and polled blk-mq requests.
 	  No backing path, partition discovery or userspace block device.
 
+config BLOOD_GUEST_CPUPOLICY
+	bool "Blood in-memory frequency policy model"
+	depends on BLOOD_TCG_FIXTURES && CPU_FREQ=y && !PREEMPT_RT
+	help
+	  Use only private tables and synthetic membership in isolated QEMU TCG.
+	  No CPUFreq driver, governor, CPU control or device binding.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST
