@@ -8,6 +8,7 @@ pub fn bk_view_band_v1(event: u64, reply: u64) -> u64 {
     if !c.ready() { return c.enter() }
     if c.lo() > c.hi() { return bk.fail_errno(34u16) }
     if c.input() < c.lo() { return bk.view_decision(0u8) }
-    if c.input() > c.hi() { return bk.view_decision(2u8) }
-    bk.view_decision(1u8)
+    // For byte inputs the biased difference is 0..510. Bit 8 marks input > hi.
+    let biased = (255u64 + c.input().to_u64()) - c.hi().to_u64()
+    bk.view_decision((1u64 << (biased >> 8u64)).to_u8())
 }

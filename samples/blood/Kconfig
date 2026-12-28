@@ -472,4 +472,16 @@ config SAMPLE_BLOOD_TABLE_OWNER_KUNIT_TEST
 	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_TABLE_OWNER
 	default n
 
+config SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST
+	bool "Blood serial RCU view decisions (isolated UP TCG only)"
+	depends on SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES && X86_64
+	depends on !SMP && PREEMPT && PREEMPT_COUNT && !PREEMPT_DYNAMIC && !PREEMPT_RT
+	depends on PREEMPT_RCU && TREE_RCU && TREE_SRCU
+	depends on !MODULES && !PCI && !NET && !ACPI && !DEBUG_FS
+	depends on !KUNIT_ALL_TESTS && !COMPILE_TEST && !DEBUG_KOBJECT_RELEASE
+	default n
+	help
+	  Check two serialized read and revoke sequences on immutable private
+	  data in an offline software TCG guest. No overlapping reader test.
+
 endif # BLOOD
