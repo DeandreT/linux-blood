@@ -233,6 +233,45 @@ static void bk_block_drain_test(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, bk_block_submit(b, io, 1), -ENODEV);
 }
 
+static void bk_block_mixed_drain_test(struct kunit *test)
+{
+	struct bk_block *b = new_disk(test, &scratch_ops);
+	struct bk_block_io io[] = {
+		{ .sector = 1, .count = 1, .write = true, .pattern = 51 },
+		{ .sector = 14, .count = 2, .write = true, .pattern = 99 },
+	};
+	struct bk_block_result r[2];
+	struct bk_block_stats s;
+	unsigned int i;
+
+	/* The core ends the protected write; the other still awaits poll. */
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, io, 2), 0);
+	bk_block_stats(b, &s);
+	KUNIT_ASSERT_EQ(test, s.queues, 2U);
+	KUNIT_ASSERT_EQ(test, s.starts, 1U);
+	KUNIT_ASSERT_EQ(test, s.rejected, 1U);
+	KUNIT_ASSERT_EQ(test, s.ends, 1U);
+	KUNIT_ASSERT_EQ(test, s.completed, 0U);
+	KUNIT_ASSERT_EQ(test, s.aborted, 0U);
+	KUNIT_ASSERT_EQ(test, s.polls, 0U);
+
+	for (i = 0; i < 2; i++) {
+		bk_block_close(b);
+		bk_block_stats(b, &s);
+		KUNIT_EXPECT_EQ(test, s.aborted, 1U);
+		KUNIT_EXPECT_EQ(test, s.completed, 1U);
+		KUNIT_EXPECT_EQ(test, s.ends, 2U);
+		KUNIT_EXPECT_EQ(test, s.drain_nr, 2U);
+		KUNIT_EXPECT_EQ(test, s.drain_ends[0], 1U);
+		KUNIT_EXPECT_EQ(test, s.drain_ends[1], 1U);
+		KUNIT_EXPECT_EQ(test, s.polls, 0U);
+		KUNIT_EXPECT_EQ(test, s.removed, 1U);
+	}
+	KUNIT_EXPECT_EQ(test, bk_block_poll(b), -ENODEV);
+	KUNIT_EXPECT_EQ(test, bk_block_reap(b, r, 2), -ENODEV);
+	KUNIT_EXPECT_EQ(test, bk_block_submit(b, io, 2), -ENODEV);
+}
+
 static int bk_block_guest(struct kunit *test)
 {
 	if (bk_tcg_guest())
@@ -249,6 +288,7 @@ static struct kunit_case bk_block_cases[] = {
 	KUNIT_CASE(bk_block_policy_test),
 	KUNIT_CASE(bk_block_denied_test),
 	KUNIT_CASE(bk_block_drain_test),
+	KUNIT_CASE(bk_block_mixed_drain_test),
 	{}
 };
 
