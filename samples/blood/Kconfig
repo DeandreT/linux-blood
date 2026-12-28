@@ -484,4 +484,13 @@ config SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST
 	  Check two serialized read and revoke sequences on immutable private
 	  data in an offline software TCG guest. No overlapping reader test.
 
+config SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST
+	bool "Blood owned record vectors and expiring slices"
+	depends on BLOOD=y && SAMPLES && KUNIT=y && X86_64
+	depends on BLOOD_TCG_FIXTURES && !NET && !PREEMPT_RT
+	help
+	  Private RAM only. Link two scalar policies and a shared KUnit
+	  fixture in an isolated, headless, offline software TCG guest.
+	  No drivers, device nodes, module entry points or external I/O.
+
 endif # BLOOD

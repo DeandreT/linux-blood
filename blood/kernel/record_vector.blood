@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Local scalar descriptions only. Native code owns every reference and range.
+pub struct RecordStep { priv next: u8 }
+pub struct RecordValue { pub tag: u8, pub value: u16 }
+pub struct RecordSlice { pub start: u8, pub count: u8, priv generation: u16 }
+
+pub fn record_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0xaau8 || bus(event) != 0xaau8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 || pc(event) > 7u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 42u8 && previous_op(reply) >= 0xf0u8 &&
+        (reply >> 32u64).to_u16() == 0u16
+}
+
+@overflow(wrap)
+pub fn record_step(event: u64) -> RecordStep {
+    RecordStep { next: pc(event) + 1u8 }
+}
+pub fn RecordStep.reserve(s: RecordStep, capacity: u8) -> u64 {
+    request(0xf0u8, 42u8, s.next, 0u16, capacity.to_u32())
+}
+pub fn RecordStep.reserve_additional(s: RecordStep, n: u8) -> u64 {
+    request(0xf0u8, 42u8, s.next, 0u16, 0x100u32 | n.to_u32())
+}
+pub fn RecordStep.offer(s: RecordStep, item: RecordValue) -> u64 {
+    request(0xf1u8, 42u8, s.next, 0u16, (item.tag.to_u32() << 16u32) | item.value.to_u32())
+}
+pub fn RecordStep.push(s: RecordStep, grow: bool) -> u64 {
+    if grow { return request(0xf2u8, 42u8, s.next, 0u16, 1u32) }
+    request(0xf2u8, 42u8, s.next, 0u16, 0u32)
+}
+pub fn RecordStep.insert(s: RecordStep, index: u8) -> u64 {
+    request(0xf3u8, 42u8, s.next, 0u16, index.to_u32())
+}
+pub fn RecordStep.remove(s: RecordStep, index: u8) -> u64 {
+    request(0xf4u8, 42u8, s.next, 0u16, index.to_u32())
+}
+pub fn RecordStep.discard(s: RecordStep) -> u64 {
+    request(0xf5u8, 42u8, s.next, 0u16, 0u32)
+}
+pub fn RecordStep.retain_from(s: RecordStep, minimum_tag: u8) -> u64 {
+    request(0xf6u8, 42u8, s.next, 0u16, minimum_tag.to_u32())
+}
+pub fn RecordStep.drain(s: RecordStep, first: u8, count: u8, take: u8) -> u64 {
+    request(0xf7u8, 42u8, s.next, 0u16,
+        (first.to_u32() << 16u32) | (count.to_u32() << 8u32) | take.to_u32())
+}
+pub fn RecordStep.truncate(s: RecordStep, count: u8) -> u64 {
+    request(0xf8u8, 42u8, s.next, 0u16, count.to_u32())
+}
+pub fn RecordStep.slice(s: RecordStep, first: u8, count: u8) -> u64 {
+    request(0xf9u8, 42u8, s.next, 0u16, (first.to_u32() << 8u32) | count.to_u32())
+}
+pub fn record_slice(reply: u64) -> RecordSlice {
+    if previous_op(reply) != 0xf9u8 || previous_role(reply) != 42u8 || failed(reply) {
+        return RecordSlice { start: 0u8, count: 0u8, generation: 0u16 }
+    }
+    RecordSlice { start: (reply >> 24u64).to_u8(), count: (reply >> 16u64).to_u8(),
+        generation: reply.to_u16() }
+}
+pub fn RecordSlice.get(span: RecordSlice, s: RecordStep, offset: u8) -> u64 {
+    if span.generation == 0u16 || offset >= span.count { return fail_errno(34u16) }
+    request(0xfau8, 42u8, s.next, 0u16, (offset.to_u32() << 16u32) | span.generation.to_u32())
+}
+pub fn RecordSlice.end(span: RecordSlice, s: RecordStep) -> u64 {
+    request(0xfbu8, 42u8, s.next, 0u16, span.generation.to_u32())
+}
+pub fn RecordStep.edit(s: RecordStep, index: u8, value: u16) -> u64 {
+    request(0xfcu8, 42u8, s.next, 0u16, (index.to_u32() << 16u32) | value.to_u32())
+}
+pub fn RecordStep.pin(s: RecordStep, index: u8) -> u64 {
+    request(0xfdu8, 42u8, s.next, 0u16, index.to_u32())
+}
+pub fn RecordStep.unpin(s: RecordStep) -> u64 {
+    request(0xfeu8, 42u8, s.next, 0u16, 0u32)
+}
+pub fn RecordStep.peek(s: RecordStep) -> u64 {
+    request(0xffu8, 42u8, s.next, 0u16, 0u32)
+}
+pub fn record_refused(reply: u64) -> bool {
+    (previous_op(reply) == 0xf2u8 || previous_op(reply) == 0xf3u8) && result(reply) == 1i32
+}
+pub fn record_value(reply: u64) -> i32 {
+    if previous_role(reply) != 42u8 || (previous_op(reply) != 0xfau8 &&
+        previous_op(reply) != 0xffu8) || failed(reply) { return -1i32 }
+    reply.to_u16().to_i32()
+}

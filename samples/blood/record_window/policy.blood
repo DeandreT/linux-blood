@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_record_window
+
+@c_fn("bk_record_window_v1", signal_safe: true)
+pub fn bk_record_window_v1(event: u64, reply: u64) -> u64 {
+    if !bk.record_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let s = bk.record_step(event)
+    let step = bk.pc(event)
+    let channel = bk.channel(event)
+    if channel != 1u8 && bk.record_refused(reply) { return bk.fail_errno(28u16) }
+    // Keep every channel in the scalar entry so RecordStep stays local.
+    if channel == 0u8 {
+        if step == 0u8 { return s.reserve_additional(2u8) }
+        if step == 1u8 { return s.offer(bk.RecordValue { tag: 2u8, value: 40u16 }) }
+        if step == 2u8 { return s.push(false) }
+        if step == 3u8 { return s.offer(bk.RecordValue { tag: 7u8, value: 90u16 }) }
+        if step == 4u8 { return s.push(false) }
+        if step == 5u8 { return s.slice(0u8, 2u8) }
+        if step == 6u8 { return bk.record_slice(reply).get(s, 1u8) }
+        if step == 7u8 { return bk.finish(bk.record_value(reply)) }
+        return 0u64
+    }
+    // The full two-sample window needs an ordered insertion. Report an ordinary
+    // accepted append separately if the producer already reserved space.
+    if channel == 1u8 {
+        if step == 5u8 && bk.record_refused(reply) { return bk.fail_errno(28u16) }
+        if step == 0u8 { return s.offer(bk.RecordValue { tag: 4u8, value: 60u16 }) }
+        if step == 1u8 { return s.push(false) }
+        if step == 2u8 {
+            if !bk.record_refused(reply) { return bk.finish(1i32) }
+            return s.peek()
+        }
+        if step == 3u8 {
+            if bk.record_value(reply) != 60i32 { return bk.fail_errno(71u16) }
+            return s.reserve(4u8)
+        }
+        if step == 4u8 { return s.insert(1u8) }
+        if step == 5u8 { return bk.finish(0i32) }
+        return 0u64
+    }
+    if channel == 2u8 {
+        if step == 0u8 { return s.retain_from(4u8) }
+        if step == 1u8 {
+            if bk.result(reply) != 1i32 { return bk.fail_errno(71u16) }
+            return s.edit(0u8, 61u16)
+        }
+        if step == 2u8 { return s.slice(0u8, 2u8) }
+        if step == 3u8 { return bk.record_slice(reply).get(s, 0u8) }
+        if step == 4u8 { return bk.finish(bk.record_value(reply)) }
+        return 0u64
+    }
+    if channel == 3u8 {
+        if step == 0u8 { return s.slice(0u8, 1u8) }
+        if step == 1u8 { return s.edit(0u8, 99u16) }
+    }
+    0u64
+}

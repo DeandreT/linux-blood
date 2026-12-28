@@ -69,3 +69,5 @@ obj-$(CONFIG_SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST) += context_presence/
 obj-$(CONFIG_SAMPLE_BLOOD_CONTEXT_OWNER_KUNIT_TEST) += context_test/
 obj-$(CONFIG_SAMPLE_BLOOD_TABLE_OWNER_KUNIT_TEST) += table_sizes/ table_width/ table_test/
 obj-$(CONFIG_SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST) += view_route/ view_band/ rcu_serial/
+
+obj-$(CONFIG_SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST) += record_window/ record_jobs/ record_test/
