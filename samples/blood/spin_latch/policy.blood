@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_spin_latch
+
+@c_fn("bk_spin_latch_v1", signal_safe: true)
+pub fn bk_spin_latch_v1(event: u64, reply: u64) -> u64 {
+    let call = bk.spin_cell_call(event, reply)
+    if !call.ready(true) { return call.enter(true) }
+    let mask = call.input().to_u16()
+    if mask == 0u16 { return bk.fail_errno(22u16) }
+    if (call.value() & mask) != 0u16 { return bk.fail_errno(17u16) }
+    bk.spin_replace(call.value() | mask)
+}

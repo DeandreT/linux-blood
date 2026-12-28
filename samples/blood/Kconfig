@@ -360,4 +360,23 @@ config SAMPLE_BLOOD_EXECUTION_KUNIT_TEST
 
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_SPIN_CELL_KUNIT_TEST
+	bool "Blood spin cell policies (isolated TCG guest only)"
+	depends on SAMPLES && BLOOD_TCG_FIXTURES && KUNIT=y && PREEMPT_COUNT
+	help
+	  Exercise synchronous raw spin locks and local IRQ restoration
+	  with private scalar data. Balance checks require preemption
+	  accounting. Only SMP builds probe occupied locks. Raw locks
+	  retain IRQ exclusion on RT. No IRQ source or hardware access.
+	  If unsure, say N.
+
+config SAMPLE_BLOOD_RCU_VIEW_KUNIT_TEST
+	bool "Blood copied RCU decisions (isolated TCG guest only)"
+	depends on SAMPLES && BLOOD_TCG_FIXTURES && KUNIT=y
+	depends on SMP && TREE_SRCU && PREEMPT_COUNT && !PREEMPT_RT
+	help
+	  Exercise immutable publication, direct scalar policies and revocation
+	  with a private SRCU reader on a work item. Built-in tests only.
+	  If unsure, say N.
+
 endif # BLOOD

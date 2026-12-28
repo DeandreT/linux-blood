@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_view_band
+
+// Inclusive sensor window. Return below / in range / above.
+@c_fn("bk_view_band_v1", signal_safe: true)
+pub fn bk_view_band_v1(event: u64, reply: u64) -> u64 {
+    let c = bk.classic_view(event, reply)
+    if !c.ready() { return c.enter() }
+    if c.lo() > c.hi() { return bk.fail_errno(34u16) }
+    if c.input() < c.lo() { return bk.view_decision(0u8) }
+    if c.input() > c.hi() { return bk.view_decision(2u8) }
+    bk.view_decision(1u8)
+}

@@ -47,3 +47,5 @@ obj-$(CONFIG_SAMPLE_BLOOD_FW_KUNIT_TEST) += fw_inventory/ fw_identity/ fw_fixtur
 obj-$(CONFIG_SAMPLE_BLOOD_LOGGING_KUNIT_TEST) += logging/
 obj-$(CONFIG_SAMPLE_BLOOD_POWER_KUNIT_TEST) += power_drive/ power_curve/ power_test/
 obj-$(CONFIG_SAMPLE_BLOOD_EXECUTION_KUNIT_TEST) += exec_masks/ exec_tasks/ execution_test/
+obj-$(CONFIG_SAMPLE_BLOOD_SPIN_CELL_KUNIT_TEST) += spin_budget/ spin_latch/ spin_cell/
+obj-$(CONFIG_SAMPLE_BLOOD_RCU_VIEW_KUNIT_TEST) += view_band/ view_route/ rcu_view/

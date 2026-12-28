@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_view_route
+
+// Two traffic classes, one queue ID each. Zero disables that route.
+@c_fn("bk_view_route_v1", signal_safe: true)
+pub fn bk_view_route_v1(event: u64, reply: u64) -> u64 {
+    let c = bk.sleepable_view(event, reply)
+    if !c.ready() { return c.enter() }
+    if c.input() > 1u8 { return bk.fail_errno(22u16) }
+    let queue = if c.input() == 0u8 { c.lo() } else { c.hi() }
+    if queue == 0u8 { return bk.fail_errno(19u16) }
+    bk.view_decision(queue)
+}
