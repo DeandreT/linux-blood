@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_fwctl_capacity
+
+@c_fn("bk_capacity_v1", signal_safe: true)
+pub fn bk_capacity_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fwctl_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.fwctl_starting(event) { return bk.fwctl_info() }
+    if bk.fwctl_info_ready(event) {
+        if !bk.fwctl_has_capacity(reply) { return bk.fail_errno(13u16) }
+        return bk.fwctl_read_capacity(reply)
+    }
+    let units = bk.fwctl_capacity_units(reply)
+    if units < 0i32 { return bk.fail_errno(71u16) }
+    if units == 0i32 { return bk.fail_errno(28u16) }
+    bk.finish(units)
+}

@@ -54,3 +54,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_BLOCK_KUNIT_TEST) += block_sealed/
 obj-$(CONFIG_SAMPLE_BLOOD_BLOCK_KUNIT_TEST) += block_test/
 obj-$(CONFIG_SAMPLE_BLOOD_NETWORK_KUNIT_TEST) += network/
 obj-$(CONFIG_SAMPLE_BLOOD_CPUPOLICY_KUNIT_TEST) += cp_capacity/ cp_budget/ cp_policy_test/
+obj-$(CONFIG_SAMPLE_BLOOD_FWCTL_KUNIT_TEST) += fwctl_capacity/ fwctl_health/ fwctl_test/

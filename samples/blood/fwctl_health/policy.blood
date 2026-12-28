@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_fwctl_health
+
+@c_fn("bk_health_v1", signal_safe: true)
+pub fn bk_health_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fwctl_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.fwctl_starting(event) { return bk.fwctl_info() }
+    if bk.fwctl_info_ready(event) {
+        if !bk.fwctl_has_health(reply) { return bk.fail_errno(13u16) }
+        return bk.fwctl_read_health(reply)
+    }
+    let score = bk.fwctl_health_score(reply)
+    if score < 0i32 { return bk.fail_errno(71u16) }
+    if score < 80i32 { return bk.fail_errno(11u16) }
+    bk.finish(score)
+}

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// A fresh invocation discovers its C-granted query, then reads one scalar.
+pub fn fwctl_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0xa7u8 || bus(event) != 0xa7u8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 { return false }
+    let ch = channel(event)
+    if ch != 1u8 && ch != 2u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    if previous_role(reply) != 39u8 || (reply >> 32u64).to_u16() != 0u16 { return false }
+    if pc(event) == 1u8 { return previous_op(reply) == 0xf0u8 }
+    pc(event) == 2u8 && ((ch == 1u8 && previous_op(reply) == 0xf1u8) ||
+        (ch == 2u8 && previous_op(reply) == 0xf2u8))
+}
+
+// Stage predicates are for use after fwctl_event and the error check.
+pub fn fwctl_starting(event: u64) -> bool { pc(event) == 0u8 }
+pub fn fwctl_info_ready(event: u64) -> bool { pc(event) == 1u8 }
+pub fn fwctl_info() -> u64 { request(0xf0u8, 39u8, 1u8, 0u16, 0u32) }
+
+fn fwctl_reply_is(reply: u64, op: u8) -> bool {
+    previous_role(reply) == 39u8 && previous_op(reply) == op &&
+        (reply >> 32u64).to_u16() == 0u16 && !failed(reply)
+}
+
+pub fn fwctl_has_capacity(reply: u64) -> bool {
+    fwctl_reply_is(reply, 0xf0u8) && result(reply) == 1i32
+}
+pub fn fwctl_has_health(reply: u64) -> bool {
+    fwctl_reply_is(reply, 0xf0u8) && result(reply) == 2i32
+}
+pub fn fwctl_read_capacity(info: u64) -> u64 {
+    if !fwctl_has_capacity(info) { return 0u64 }
+    request(0xf1u8, 39u8, 2u8, 0u16, 0u32)
+}
+pub fn fwctl_read_health(info: u64) -> u64 {
+    if !fwctl_has_health(info) { return 0u64 }
+    request(0xf2u8, 39u8, 2u8, 0u16, 0u32)
+}
+
+// Use after failed()/propagate(). Invalid success envelopes return -EPROTO.
+pub fn fwctl_capacity_units(reply: u64) -> i32 {
+    if !fwctl_reply_is(reply, 0xf1u8) || result(reply) > 4096i32 { return -71i32 }
+    result(reply)
+}
+pub fn fwctl_health_score(reply: u64) -> i32 {
+    if !fwctl_reply_is(reply, 0xf2u8) || result(reply) > 100i32 { return -71i32 }
+    result(reply)
+}

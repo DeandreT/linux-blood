@@ -407,4 +407,15 @@ config SAMPLE_BLOOD_CPUPOLICY_KUNIT_TEST
 	bool "Blood guest frequency policy tests"
 	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_CPUPOLICY
 
+config SAMPLE_BLOOD_FWCTL_KUNIT_TEST
+	bool "Blood private fwctl RAM provider tests"
+	depends on BLOOD_TCG_FIXTURES && X86_64 && SAMPLES && KUNIT=y
+	depends on FWCTL=y && !DEBUG_KOBJECT_RELEASE
+	depends on FWCTL_BNXT=n && FWCTL_MLX5=n && FWCTL_PDS=n
+	depends on CXL_FEATURES=n && CXL_BUS=n && MODULES=n && PCI=n
+	help
+	  Run only in disposable isolated software QEMU TCG guests.
+	  Allocate an unpublished fwctl device for fixed RAM queries.
+	  No firmware, hardware, device nodes or userspace commands.
+
 endif # BLOOD
