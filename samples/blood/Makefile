@@ -63,3 +63,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_KUNIT_TEST) += industrial_data/ industrial_
 obj-$(CONFIG_SAMPLE_BLOOD_INDUSTRIAL_DISABLED_KUNIT_TEST) += industrial_test/
 obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += rm_gain/ rm_alarm/
 obj-$(CONFIG_SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST) += industrial_data/ industrial_calibration/ sensor_chain/
+obj-$(CONFIG_SAMPLE_BLOOD_FENCE_KUNIT_TEST) += fence_reader/ fence_writer/ fence_test/

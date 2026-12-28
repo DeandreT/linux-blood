@@ -12,3 +12,4 @@ obj-$(CONFIG_BLOOD_GUEST_BLOCK) += blood_block.o
 obj-$(CONFIG_BLOOD_GUEST_CPUPOLICY) += cpupolicy.o
 obj-$(CONFIG_BLOOD_GUEST_REGMAP) += blood_regmap.o
 obj-$(CONFIG_BLOOD_GUEST_INDUSTRIAL) += blood_industrial.o
+obj-$(CONFIG_BLOOD_GUEST_FENCE) += blood_fence.o

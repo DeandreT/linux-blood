@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_fence_reader
+
+// A snapshot reader may overlap a reader, never an unfinished writer.
+@c_fn("bk_fence_reader_v1", signal_safe: true)
+pub fn bk_fence_reader_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fence_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let p = bk.pc(event)
+    if p == 0u8 { return bk.fence_add_read() }
+    if p == 1u8 { return bk.fence_add_write() }
+    if p == 2u8 { return bk.fence_watch_writer() }
+    if p == 3u8 {
+        // fence_event restricts the channel to 0 or 1. Signal WRITE first on 0.
+        return bk.fence_signal_reader() | (bk.channel(event).to_u64() ^ 1u64)
+    }
+    if p == 4u8 { return bk.fence_reader_decision(bk.fence_read_ready(reply)) }
+    if p == 5u8 {
+        if !bk.fence_read_ready(reply) { return bk.fence_complete_error() }
+        return bk.fence_complete()
+    }
+    if p == 6u8 { return bk.fence_audit() }
+    let expected = (1u64 << (bk.channel(event).to_u64() << 1u64)).to_i32()
+    if bk.result(reply) != expected { return 0u64 }
+    bk.fence_finish(reply)
+}

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_fence_writer
+
+// An exclusive update must defer for either kind of outstanding access.
+@c_fn("bk_fence_writer_v1", signal_safe: true)
+pub fn bk_fence_writer_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fence_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let p = bk.pc(event)
+    if p == 0u8 { return bk.fence_add_read() }
+    if p == 1u8 { return bk.fence_add_write() }
+    if p == 2u8 { return bk.fence_watch_reader() }
+    if p == 3u8 {
+        // fence_event restricts the channel to 0 or 1. Signal READ first on 0.
+        return bk.fence_signal_reader() | bk.channel(event).to_u64()
+    }
+    if p == 4u8 { return bk.fence_writer_decision(bk.fence_write_ready(reply)) }
+    if p == 5u8 {
+        if !bk.fence_read_ready(reply) { return bk.fence_complete() }
+        return bk.fence_complete_error()
+    }
+    if p == 6u8 { return bk.fence_audit() }
+    let expected = (2u64 | (bk.channel(event).to_u64() << 2u64)).to_i32()
+    if bk.result(reply) != expected { return 0u64 }
+    bk.fence_finish(reply)
+}

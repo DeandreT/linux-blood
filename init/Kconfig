@@ -2377,6 +2377,15 @@ config BLOOD_GUEST_INDUSTRIAL
 	  Only for isolated headless software TCG guests without hardware
 	  drivers. Use one unregistered, synchronous IIO sensor per owner.
 
+config BLOOD_GUEST_FENCE
+	bool "Blood private software fence dependencies"
+	depends on BLOOD_TCG_FIXTURES && X86_64 && BLOOD=y && KUNIT=y
+	depends on PREEMPT_COUNT && !PREEMPT_RT
+	select DMA_SHARED_BUFFER
+	help
+	  Built-in software timelines and a private reservation for isolated
+	  TCG fixtures only. No buffer publication or device registration.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

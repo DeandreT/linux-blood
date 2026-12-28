@@ -451,4 +451,11 @@ config SAMPLE_BLOOD_SENSOR_CHAIN_KUNIT_TEST
 	  Use the two existing services and four unchanged policy objects.
 	  No live bus, channel discovery or sensor registration.
 
+config SAMPLE_BLOOD_FENCE_KUNIT_TEST
+	bool "KUnit for Blood software completion policies"
+	depends on BLOOD_GUEST_FENCE && SAMPLES && KUNIT=y
+	help
+	  Exercise independent reader and writer policies in a disposable
+	  offline x86-64 software TCG guest only.
+
 endif # BLOOD

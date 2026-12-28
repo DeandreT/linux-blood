@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Validate the previous edge before interpreting its payload. Negative
+// replies are the runner's final error notification, never a new grant.
+@overflow(wrap)
+pub fn fence_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || entry(event) != 0xadu8 || bus(event) != 0xadu8 ||
+        channel(event) > 1u8 || flags(event) != 0u8 || saved(event) != 0u16 { return false }
+    let p = pc(event)
+    if p == 0u8 { return reply == 0u64 }
+    if p > 7u8 || previous_role(reply) != 45u8 ||
+        previous_op(reply) != 0xafu8 + p || (reply >> 32u64).to_u16() != 0u16 {
+        return false
+    }
+    let n = result(reply)
+    if n < 0i32 { return n >= -4095i32 }
+    if p == 1u8 { return n == 1i32 }
+    if p == 4u8 || p == 5u8 { return n <= 1i32 }
+    if p == 6u8 { return n == 3i32 }
+    if p == 7u8 { return n <= 6i32 && n != 3i32 }
+    n == 0i32
+}
+
+pub fn fence_add_read() -> u64 { request(0xb0u8, 45u8, 1u8, 0u16, 0u32) }
+pub fn fence_add_write() -> u64 { request(0xb1u8, 45u8, 2u8, 0u16, 0u32) }
+pub fn fence_watch_reader() -> u64 { request(0xb2u8, 45u8, 3u8, 0u16, 1u32) }
+pub fn fence_watch_writer() -> u64 { request(0xb2u8, 45u8, 3u8, 0u16, 0u32) }
+pub fn fence_signal_reader() -> u64 { request(0xb3u8, 45u8, 4u8, 0u16, 0u32) }
+pub fn fence_signal_writer() -> u64 { request(0xb3u8, 45u8, 4u8, 0u16, 1u32) }
+
+priv fn fence_snapshot(reply: u64) -> bool {
+    let op = previous_op(reply)
+    (op == 0xb3u8 || op == 0xb4u8) && previous_role(reply) == 45u8 &&
+        (reply >> 32u64).to_u16() == 0u16 && !failed(reply) && result(reply) <= 3i32
+}
+
+pub fn fence_read_ready(reply: u64) -> bool {
+    fence_snapshot(reply) && (reply & 1u64) != 0u64
+}
+
+pub fn fence_write_ready(reply: u64) -> bool {
+    fence_snapshot(reply) && (reply & 2u64) != 0u64
+}
+
+pub fn fence_reader_decision(allow: bool) -> u64 {
+    if allow { return request(0xb4u8, 45u8, 5u8, 0u16, 1u32) }
+    request(0xb4u8, 45u8, 5u8, 0u16, 0u32)
+}
+
+pub fn fence_writer_decision(allow: bool) -> u64 {
+    if allow { return request(0xb4u8, 45u8, 5u8, 0u16, 3u32) }
+    request(0xb4u8, 45u8, 5u8, 0u16, 2u32)
+}
+
+pub fn fence_complete() -> u64 { request(0xb5u8, 45u8, 6u8, 0u16, 0u32) }
+pub fn fence_complete_error() -> u64 { request(0xb5u8, 45u8, 6u8, 0u16, 1u32) }
+pub fn fence_audit() -> u64 { request(0xb6u8, 45u8, 7u8, 0u16, 0u32) }
+pub fn fence_finish(reply: u64) -> u64 {
+    if (reply >> 32u64) != 0xb62d0000u64 || failed(reply) ||
+        result(reply) > 6i32 || result(reply) == 3i32 { return 0u64 }
+    finish(result(reply))
+}
