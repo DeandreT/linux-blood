@@ -353,6 +353,178 @@ static void chain_close(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, r.exits, 1U);
 }
 
+/* Observe success of the first processed dispatch, never infer it from errno. */
+struct first_read {
+	struct bk_ind_owner *sensor;
+	bool measured;
+	int mv;
+};
+
+static int first_dispatch(struct first_read *read, const struct bk_call *call,
+			  const struct bk_request *req)
+{
+	int ret = bk_ind_dispatch(read->sensor, call, req);
+
+	if (req->op == BK_IND_PROCESSED && ret >= 0) {
+		read->measured = true;
+		read->mv = ret;
+	}
+	return ret;
+}
+
+BK_DEFINE_RUNNER(first_steps, bk_ind_data_v1, first_dispatch, struct first_read)
+
+/* Fresh, exclusively held chain. Blood decides admission of the value and
+ * the gain setting. End the first borrow even when the policy refuses it.
+ */
+static int read_with_gain(struct chain *c, const void *key, s32 *out, int *quiet_mv)
+{
+	struct first_read read = { .sensor = c->sensor };
+	s32 value = 0, field;
+	int ret;
+
+	ret = bk_ind_begin(c->sensor, key, 1);
+	if (ret)
+		return ret;
+	ret = first_steps(&read, BK_IND_SCOPE, BK_IND_SCOPE, 0, &value);
+	ret = bk_ind_end(c->sensor, ret, value, out);
+	if (ret != -EAGAIN || !read.measured)
+		return ret;
+
+	/* Test observation only; never publish the rejected measurement. */
+	*quiet_mv = read.mv;
+	ret = gain_run(c->map, key, &field);
+	if (ret)
+		return ret;
+	return data_run(c->sensor, key, 2, out);
+}
+
+static void chain_gain_pending(struct kunit *test)
+{
+	struct chain *c = fixture(test, BK_IND_NORMAL);
+	struct bk_ind_stats s;
+	struct bk_rm_stats r;
+	int quiet = -1;
+	s32 out = -9;
+
+	KUNIT_ASSERT_EQ(test, bk_rm_test_input(c->map, 10), 0);
+	KUNIT_ASSERT_EQ(test, bk_rm_reset(c->map, test), 0);
+	KUNIT_EXPECT_EQ(test, read_with_gain(c, test, &out, &quiet), -EAGAIN);
+	KUNIT_EXPECT_EQ(test, quiet, -1);
+	KUNIT_EXPECT_EQ(test, out, -9);
+	bk_ind_stats(c->sensor, &s);
+	callbacks(test, &s, 0, 0, 0);
+	balanced(test, c, 0, 0);
+	bk_rm_test_stats(c->map, &r);
+	KUNIT_EXPECT_TRUE(test, r.pending);
+	KUNIT_EXPECT_EQ(test, r.reads, 0U);
+	KUNIT_EXPECT_EQ(test, r.writes, 0U);
+	KUNIT_EXPECT_EQ(test, r.syncs, 0U);
+}
+
+static void chain_gain_provider_error(struct kunit *test)
+{
+	struct chain *c = fixture(test, BK_IND_SCALE_ERROR);
+	struct bk_ind_stats s;
+	struct bk_rm_stats r;
+	int quiet = -1;
+	s32 out = -9;
+
+	KUNIT_ASSERT_EQ(test, bk_rm_test_input(c->map, 10), 0);
+	KUNIT_EXPECT_EQ(test, read_with_gain(c, test, &out, &quiet), -EIO);
+	KUNIT_EXPECT_EQ(test, quiet, -1);
+	KUNIT_EXPECT_EQ(test, out, -9);
+	bk_ind_stats(c->sensor, &s);
+	callbacks(test, &s, 1, 2, 2);
+	KUNIT_EXPECT_EQ(test, s.status, 0);
+	balanced(test, c, 1, 0);
+	bk_rm_test_stats(c->map, &r);
+	KUNIT_EXPECT_EQ(test, r.reads, 1U);
+	KUNIT_EXPECT_EQ(test, r.writes, 0U);
+}
+
+static void chain_gain_write_error(struct kunit *test)
+{
+	struct chain *c = fixture(test, BK_IND_NORMAL);
+	struct bk_ind_stats s;
+	struct bk_rm_stats r;
+	int quiet = -1;
+	s32 out = -9;
+
+	KUNIT_ASSERT_EQ(test, bk_rm_test_input(c->map, 10), 0);
+	KUNIT_ASSERT_EQ(test, bk_rm_test_fail_next(c->map, true), 0);
+	KUNIT_EXPECT_EQ(test, read_with_gain(c, test, &out, &quiet), -EIO);
+	KUNIT_EXPECT_EQ(test, quiet, 18);
+	KUNIT_EXPECT_EQ(test, out, -9);
+	bk_ind_stats(c->sensor, &s);
+	callbacks(test, &s, 1, 2, 2);
+	tuple(test, s.frozen, 10, 1, 2);
+	balanced(test, c, 1, 0);
+	bk_rm_test_stats(c->map, &r);
+	KUNIT_EXPECT_EQ(test, r.reads, 2U);
+	KUNIT_EXPECT_EQ(test, r.writes, 1U);
+	KUNIT_EXPECT_EQ(test, r.errors, 1U);
+	KUNIT_EXPECT_EQ(test, r.stored, 0U);
+	KUNIT_EXPECT_TRUE(test, r.pending);
+	KUNIT_EXPECT_EQ(test, r.syncs, 0U);
+}
+
+static void check_gain_retry(struct kunit *test, u8 raw, int first_mv, int last_mv,
+			     int expected)
+{
+	struct chain *c = fixture(test, BK_IND_NORMAL);
+	struct bk_ind_stats s;
+	struct bk_rm_stats r;
+	int quiet = -1;
+	s32 out = -9;
+
+	KUNIT_ASSERT_EQ(test, bk_rm_test_input(c->map, raw), 0);
+	KUNIT_EXPECT_EQ(test, read_with_gain(c, test, &out, &quiet), expected);
+	KUNIT_EXPECT_EQ(test, quiet, first_mv);
+	KUNIT_EXPECT_EQ(test, out, expected ? -9 : last_mv);
+	bk_ind_stats(c->sensor, &s);
+	tuple(test, s.frozen, raw, 5, 2);
+	KUNIT_EXPECT_EQ(test, s.value, last_mv);
+	KUNIT_EXPECT_EQ(test, s.processed, 2ULL);
+	callbacks(test, &s, 2, 4, 4);
+	balanced(test, c, 2, expected ? 0 : 1);
+	bk_rm_test_stats(c->map, &r);
+	KUNIT_EXPECT_EQ(test, r.reads, 3U);
+	KUNIT_EXPECT_EQ(test, r.writes, 1U);
+	KUNIT_EXPECT_EQ(test, r.stored, 1U);
+	KUNIT_EXPECT_FALSE(test, r.pending);
+	KUNIT_EXPECT_EQ(test, r.syncs, 0U);
+}
+
+static void chain_gain_recovered(struct kunit *test)
+{
+	check_gain_retry(test, 10, 18, 42, 0);
+}
+
+static void chain_gain_limit(struct kunit *test)
+{
+	check_gain_retry(test, 2, 6, 14, -EAGAIN);
+}
+
+static void chain_gain_accepted(struct kunit *test)
+{
+	struct chain *c = fixture(test, BK_IND_NORMAL);
+	struct bk_ind_stats s;
+	struct bk_rm_stats r;
+	int quiet = -1;
+	s32 out = -9;
+
+	KUNIT_EXPECT_EQ(test, read_with_gain(c, test, &out, &quiet), 0);
+	KUNIT_EXPECT_EQ(test, quiet, -1);
+	KUNIT_EXPECT_EQ(test, out, 21);
+	bk_ind_stats(c->sensor, &s);
+	callbacks(test, &s, 1, 2, 2);
+	balanced(test, c, 1, 1);
+	bk_rm_test_stats(c->map, &r);
+	KUNIT_EXPECT_EQ(test, r.reads, 1U);
+	KUNIT_EXPECT_EQ(test, r.writes, 0U);
+}
+
 static struct kunit_case chain_cases[] = {
 	KUNIT_CASE(chain_config),
 	KUNIT_CASE(chain_processed),
@@ -362,6 +534,12 @@ static struct kunit_case chain_cases[] = {
 	KUNIT_CASE(chain_policy),
 	KUNIT_CASE(chain_scale_error),
 	KUNIT_CASE(chain_close),
+	KUNIT_CASE(chain_gain_pending),
+	KUNIT_CASE(chain_gain_provider_error),
+	KUNIT_CASE(chain_gain_write_error),
+	KUNIT_CASE(chain_gain_recovered),
+	KUNIT_CASE(chain_gain_limit),
+	KUNIT_CASE(chain_gain_accepted),
 	{}
 };
 
