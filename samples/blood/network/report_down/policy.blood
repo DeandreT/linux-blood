@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_report_down
+
+@c_fn("bk_report_down_v1", signal_safe: true)
+pub fn bk_report_down_v1(event: u64, reply: u64) -> u64 {
+    bk.notice_availability(event, reply, false)
+}

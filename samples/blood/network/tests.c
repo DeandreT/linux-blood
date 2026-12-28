@@ -129,7 +129,7 @@ static void notice_listeners(struct kunit *test)
 }
 
 /* Release the received reference on every parse outcome, before assertions. */
-static int check_notification(struct bk_notice *n)
+static int check_notice_values(struct bk_notice *n, u8 kind, u16 count)
 {
 	static const struct nla_policy schema[] = {
 		[BK_NOTICE_KIND] = { .type = NLA_U8 },
@@ -158,12 +158,17 @@ static int check_notification(struct bk_notice *n)
 		goto out;
 	ret = genlmsg_parse(nlh, n->family, attrs, BK_NOTICE_COUNT, schema, NULL);
 	if (!ret && (!attrs[BK_NOTICE_KIND] || !attrs[BK_NOTICE_COUNT] ||
-		     nla_get_u8(attrs[BK_NOTICE_KIND]) != 2 ||
-		     nla_get_u16(attrs[BK_NOTICE_COUNT]) != 513))
+		     nla_get_u8(attrs[BK_NOTICE_KIND]) != kind ||
+		     nla_get_u16(attrs[BK_NOTICE_COUNT]) != count))
 		ret = -EBADMSG;
 out:
 	skb_free_datagram(sk, skb);
 	return ret;
+}
+
+static int check_notification(struct bk_notice *n)
+{
+	return check_notice_values(n, 2, 513);
 }
 
 static void notice_delivery(struct kunit *test)
@@ -406,6 +411,10 @@ static void link_rollback(struct kunit *test)
 }
 #endif
 
+#ifdef CONFIG_SAMPLE_BLOOD_LINK_REPORT_KUNIT_TEST
+#include "report.h"
+#endif
+
 static struct kunit_case network_cases[] = {
 	KUNIT_CASE(network_disabled),
 #ifdef CONFIG_SAMPLE_BLOOD_NETLINK_KUNIT_TEST
@@ -421,6 +430,11 @@ static struct kunit_case network_cases[] = {
 	KUNIT_CASE(link_transitions),
 	KUNIT_CASE(link_refusals),
 	KUNIT_CASE(link_rollback),
+#endif
+#ifdef CONFIG_SAMPLE_BLOOD_LINK_REPORT_KUNIT_TEST
+	KUNIT_CASE(report_states),
+	KUNIT_CASE(report_gates),
+	KUNIT_CASE(report_errors),
 #endif
 	{}
 };

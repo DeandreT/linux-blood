@@ -403,6 +403,14 @@ config SAMPLE_BLOOD_PHY_KUNIT_TEST
 	depends on !GPIOLIB && !RESET_CONTROLLER
 	depends on !DEBUG_TEST_DRIVER_REMOVE && !LED_TRIGGER_PHY && !PHYLIB_LEDS
 
+config SAMPLE_BLOOD_LINK_REPORT_KUNIT_TEST
+	bool "Blood one-link availability reports"
+	depends on SAMPLE_BLOOD_NETLINK_KUNIT_TEST && SAMPLE_BLOOD_PHY_KUNIT_TEST
+	default n
+	help
+	  Compose the existing isolated test owners. Report one observation
+	  at a time, only to the fixture's joined receiver. No new driver.
+
 config SAMPLE_BLOOD_CPUPOLICY_KUNIT_TEST
 	bool "Blood guest frequency policy tests"
 	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_CPUPOLICY

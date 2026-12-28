@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// One observed resource per report. Each named leaf supplies its own
+// observation on every step; the network wire carries no saved state.
+pub fn notice_availability(event: u64, reply: u64, available: bool) -> u64 {
+    if !network_event(event, reply) || channel(event) != 2u8 { return 0u64 }
+    let phase = pc(event)
+    if phase == 0u8 { return notice_listeners() }
+    let op = previous_op(reply)
+    if (phase == 1u8 && op != 0xf1u8) ||
+        (phase == 2u8 && op != 0xf2u8) ||
+        (phase == 3u8 && op != 0xf3u8) ||
+        (phase == 4u8 && op != 0xf4u8) ||
+        (phase == 5u8 && op != 0xf5u8) || phase > 5u8 { return 0u64 }
+    if failed(reply) { return propagate(reply) }
+    let value = result(reply)
+    if phase == 1u8 {
+        if value == 0i32 { return fail_errno(61u16) }
+        if value != 1i32 { return 0u64 }
+        return notice_begin()
+    }
+    if value != 0i32 { return 0u64 }
+    if phase == 2u8 { return notice_kind(1u8) }
+    if phase == 3u8 {
+        let unavailable = if available { 0u16 } else { 1u16 }
+        return notice_count(unavailable)
+    }
+    if phase == 4u8 { return notice_send() }
+    finish(0i32)
+}
