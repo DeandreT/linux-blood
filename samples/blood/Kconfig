@@ -493,4 +493,18 @@ config SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST
 	  fixture in an isolated, headless, offline software TCG guest.
 	  No drivers, device nodes, module entry points or external I/O.
 
+config SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST
+	bool "Blood sleeping SRCU reader across revoke (isolated UP TCG only)"
+	depends on SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES && X86_64
+	depends on !SMP && PREEMPT && PREEMPT_COUNT && !PREEMPT_DYNAMIC && !PREEMPT_RT
+	depends on PREEMPT_RCU && TREE_RCU && TREE_SRCU
+	depends on !MODULES && !PCI && !NET && !ACPI && !DEBUG_FS
+	depends on !KUNIT_ALL_TESTS && !COMPILE_TEST && !DEBUG_KOBJECT_RELEASE
+	depends on !SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST && !SAMPLE_BLOOD_RCU_VIEW_KUNIT_TEST
+	default n
+	help
+	  Revoke a private route after one sleepable reader looks it up.
+	  Check the retained decision and cancellation in separate cases.
+	  Only for disposable offline single-CPU software TCG guests.
+
 endif # BLOOD
