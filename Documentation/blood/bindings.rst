@@ -106,7 +106,7 @@ An invalid constructor returns the all-zero word, which C rejects with
 Available operations
 ====================
 
-The table lists the ``bk`` constructors and their native implementations
+The table lists selected ``bk`` constructors and their native implementations
 in ``include/linux/blood/``.  Each constructor takes a final ``resume: u8``
 argument, omitted here.  Operation numbers are hexadecimal; roles are
 decimal.  Unit success returns zero.  Each failure returns a negative
@@ -175,8 +175,8 @@ Word reads return unsigned values in CPU order, carried in a signed
 32-bit reply.  The I2C helpers check adapter functionality.  The combined
 transfer rejects ten-bit addressing, PEC, SCCB and slave mode and requires
 both messages to complete.  The I2C temperature sample permits only the
-byte read at register zero.  The SPI sample checks readiness before
-command 0x01.  The USB sample checks status before permitting a bulk
+byte read at register zero.  Both SPI policies check readiness before
+sending their bound command.  The USB sample checks status before a bulk
 read.  Both USB transfers have a 500 ms timeout.
 
 Native dispatch and lifetime
@@ -234,6 +234,48 @@ queueing against close.  After closing producers, call
 if a queue attempt returned ``-EBUSY``.  Restore the reset before disabling
 the clock.  Apply the same ordering on probe rollback, shutdown and
 removal.  Track completed operations so each resource is released once.
+
+.. _blood-spi-pair:
+
+Two policies on one SPI dispatcher
+==================================
+
+``samples/blood/spi_gpio/glue.c`` uses ``BK_SPI_BIND`` to pair each
+device ID with a fixed command and a named scalar entry.  The original
+policy reads signed hundredths of a degree with command ``0x01``.
+The second policy uses ``0x02`` for a temperature with status bits.
+It is built only with ``SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST`` and matches
+only the synthetic controller fixture.  See :doc:`building` for the
+built-in driver and test dependencies.
+
+The SPI device owns the managed state, GPIO descriptors and hwmon
+registration.  Probe acquires ready and enable, arms cleanup before
+asserting enable, then marks the state online before publishing hwmon.
+The read callback holds the device's private mutex across the exchange.
+Here is the second policy's decision after reading ready:
+
+.. literalinclude:: ../../samples/blood/spi_status/policy.blood
+   :language: text
+   :start-at: let ready = bk.gpio_get_result(reply)
+   :end-at: return bk.spi_read_be16(0x02u8, 2u8)
+   :dedent: 8
+
+If ready is low, the caller gets ``-EAGAIN`` without a transfer.
+``bk_spi_read_be16()`` rejects the other binding's command with
+``-EPROTO`` before I/O.  For a valid reply, the policy checks the low
+four bits and sign-extends the upper twelve.  For example, ``0xfff0``
+gives -1 count, or -125 millidegrees Celsius.  Only success updates the
+caller's output.
+
+On probe failure or removal, C closes reads.  Managed cleanup removes any
+published hwmon interface, attempts to deassert enable and releases the
+lines.  Shutdown closes reads and attempts to deassert enable immediately.
+If deassertion fails, the driver warns.  Cleanup does not retry.
+See ``bk_status_io_test``,
+``bk_status_words_test`` and ``bk_status_shutdown_test`` in
+``samples/blood/spi_gpio/kunit.c``.
+
+.. _blood-registered:
 
 Typed values in registered policies
 ====================================

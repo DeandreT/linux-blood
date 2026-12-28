@@ -62,11 +62,12 @@ value.
 
 Add the built-in tests and the simulated I2C driver incrementally::
 
-   scripts/config --file "$out/.config" -e KUNIT -e I2C -e HWMON \
+   scripts/config --file "$out/.config" -e KUNIT -e I2C -e HWMON -e SYSFS \
        -e SAMPLE_BLOOD_I2C_HWMON -e SAMPLE_BLOOD_KUNIT_TEST \
        -e SAMPLE_BLOOD_I2C_HWMON_KUNIT_TEST
    kbuild olddefconfig
-   grep -E '^CONFIG_(BLOOD|KUNIT|I2C|HWMON|SAMPLE_BLOOD_.*)=' "$out/.config"
+   grep -E '^CONFIG_(BLOOD|KUNIT|I2C|HWMON|SYSFS|SAMPLE_BLOOD_.*)=' \
+       "$out/.config"
    kbuild samples/blood/
    kbuild vmlinux
 
@@ -76,12 +77,21 @@ Building the objects does not run KUnit.  For execution use an isolated
 x86-64 test guest with its own boot and console settings, preserving the
 Blood prerequisites.  See :doc:`../dev-tools/kunit/index`.
 
-Other sample choices under ``SAMPLES`` are module-only:
+The minimal sample is module-only.  The I2C driver above and these other
+drivers under ``SAMPLES`` are tristates.  These samples and their tests
+default to off.  Check the dependencies in ``samples/blood/Kconfig``:
 
-* ``SAMPLE_BLOOD_SPI_GPIO`` requires ``SPI``, ``GPIOLIB`` and ``HWMON``.
+* ``SAMPLE_BLOOD_SPI_GPIO`` requires ``SPI``, ``GPIOLIB``, ``HWMON`` and
+  ``SYSFS``.  Its built-in test adds the :ref:`blood-spi-pair` fixture.
 * ``SAMPLE_BLOOD_USB_METER`` requires ``USB`` and ``SYSFS``.
 * ``SAMPLE_BLOOD_PLATFORM_WORK`` requires ``COMMON_CLK`` and
   ``RESET_CONTROLLER``.
+
+The corresponding ``SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST``,
+``SAMPLE_BLOOD_USB_METER_KUNIT_TEST`` and
+``SAMPLE_BLOOD_PLATFORM_WORK_KUNIT_TEST`` options require ``KUNIT=y``
+and the respective driver built in.  The SPI and platform work tests
+also require ``DEBUG_TEST_DRIVER_REMOVE=n`` and ``DEBUG_KOBJECT_RELEASE=n``.
 
 Selecting a sample only enables its build rule.  Each policy must pass the
 adapter's instruction checks for the selected toolchain.
@@ -89,8 +99,9 @@ adapter's instruction checks for the selected toolchain.
 How Kbuild builds a policy
 ==========================
 
-The driver Makefile includes ``scripts/Makefile.blood`` after setting
-``blood-object``, ``blood-entry`` and ``blood-symbol``.  Setting
+For the standard scalar path, the sample Makefile includes
+``scripts/Makefile.blood`` after setting ``blood-object``, ``blood-entry``
+and ``blood-symbol``.  Setting
 ``blood-kernel-api := y`` adds the local ``bk`` package and selects the
 64-bit interface in :doc:`bindings`.  The independent minimal package
 specifies ``toolchain: "0.0.23"`` in its manifest and uses a
