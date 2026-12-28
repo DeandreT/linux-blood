@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_block_sealed"
+    src: "."
+    caps: []
+    deps: [Dep { name: "bk", caps: [] } ]
+    ffi: Ffi { symbols: ["bk_sealed_v1"] }
+}

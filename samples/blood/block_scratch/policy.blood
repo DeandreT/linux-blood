@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_block_scratch
+
+// Reserve the final sector for a read-only trailer, including straddling writes.
+@overflow(wrap)
+fn decide(event: u64, reply: u64) -> u64 {
+    if !bk.block_is_write(event) { return bk.block_read() }
+    if bk.block_sector(reply) + bk.block_count(reply) >= bk.block_capacity(reply) {
+        return bk.block_reject()
+    }
+    bk.block_write()
+}
+
+@c_fn("bk_scratch_v1", signal_safe: true)
+pub fn bk_scratch_v1(event: u64, reply: u64) -> u64 {
+    if !bk.block_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if bk.block_is_commit(event) { return bk.block_commit() }
+        if bk.block_is_poll(event) { return bk.block_complete() }
+        return bk.block_request()
+    }
+    if bk.pc(event) == 1u8 && bk.block_info(reply) { return decide(event, reply) }
+    if bk.block_decided(reply) { return bk.finish(0i32) }
+    0u64
+}

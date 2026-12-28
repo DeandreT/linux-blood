@@ -2342,6 +2342,15 @@ config BLOOD_POWER
 	  Grant a bounded set of operations on private, C-bound providers.
 	  The synchronous owner unwinds all handles before publishing a result.
 
+config BLOOD_GUEST_BLOCK
+	bool "Blood hidden RAM disk for QEMU TCG fixtures"
+	depends on BLOOD_TCG_FIXTURES && BLOOD=y && KUNIT=y && X86_64
+	depends on BLOCK && BLK_DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	help
+	  For isolated headless QEMU software TCG test guests only.
+	  Support private, bounded RAM disks and polled blk-mq requests.
+	  No backing path, partition discovery or userspace block device.
+
 config RUST
 	bool "Rust support"
 	depends on HAVE_RUST

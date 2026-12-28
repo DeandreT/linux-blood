@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+pub fn block_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0x9du8 && entry(event) == 0x9du8 &&
+        channel(event) <= 3u8 && saved(event) == 0u16 && flags(event) == 0u8
+}
+
+pub fn block_is_write(event: u64) -> bool { channel(event) == 1u8 }
+pub fn block_is_commit(event: u64) -> bool { channel(event) == 2u8 }
+pub fn block_is_poll(event: u64) -> bool { channel(event) == 3u8 }
+pub fn block_request() -> u64 { request(0xf0u8, 29u8, 1u8, 0u16, 0u32) }
+pub fn block_read() -> u64 { request(0xf1u8, 29u8, 2u8, 0u16, 0u32) }
+pub fn block_write() -> u64 { request(0xf2u8, 29u8, 2u8, 0u16, 0u32) }
+pub fn block_reject() -> u64 { request(0xf3u8, 29u8, 2u8, 0u16, 0u32) }
+pub fn block_commit() -> u64 { request(0xf4u8, 29u8, 1u8, 0u16, 0u32) }
+pub fn block_complete() -> u64 { request(0xf5u8, 29u8, 1u8, 0u16, 0u32) }
+pub fn block_info(reply: u64) -> bool {
+    (reply >> 24u64) == 0xf01d000000u64 && reply.to_u8() > 0u8
+}
+pub fn block_sector(reply: u64) -> i32 {
+    if !block_info(reply) { return -71i32 }
+    (reply >> 8u64).to_u8().to_i32()
+}
+pub fn block_count(reply: u64) -> i32 {
+    if !block_info(reply) { return -71i32 }
+    reply.to_u8().to_i32()
+}
+pub fn block_capacity(reply: u64) -> i32 {
+    if !block_info(reply) { return -71i32 }
+    (reply >> 16u64).to_u8().to_i32()
+}
+pub fn block_decided(reply: u64) -> bool {
+    let op = previous_op(reply)
+    op >= 0xf1u8 && op <= 0xf5u8 && previous_role(reply) == 29u8 &&
+        (reply >> 32u64).to_u16() == 0u16 && result(reply) == 0i32
+}

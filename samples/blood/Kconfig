@@ -379,4 +379,11 @@ config SAMPLE_BLOOD_RCU_VIEW_KUNIT_TEST
 	  with a private SRCU reader on a work item. Built-in tests only.
 	  If unsure, say N.
 
+config SAMPLE_BLOOD_BLOCK_KUNIT_TEST
+	bool "KUnit tests for Blood hidden block queues"
+	depends on SAMPLES && KUNIT=y && BLOOD_GUEST_BLOCK
+	help
+	  Exercise two built-in scalar policies on separate synthetic disks.
+	  Never attach host storage or mount a fixture disk.
+
 endif # BLOOD

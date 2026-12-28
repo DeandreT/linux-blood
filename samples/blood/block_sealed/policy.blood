@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_block_sealed
+
+// A sealed disk serves only single-sector reads.
+@c_fn("bk_sealed_v1", signal_safe: true)
+pub fn bk_sealed_v1(event: u64, reply: u64) -> u64 {
+    if !bk.block_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if bk.block_is_poll(event) { return bk.block_complete() }
+        if bk.block_is_commit(event) { return bk.block_commit() }
+        return bk.block_request()
+    }
+    if bk.pc(event) == 1u8 && bk.block_info(reply) {
+        if bk.block_is_write(event) || bk.block_count(reply) != 1i32 {
+            return bk.block_reject()
+        }
+        return bk.block_read()
+    }
+    if bk.block_decided(reply) { return bk.finish(0i32) }
+    0u64
+}
