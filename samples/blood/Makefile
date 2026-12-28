@@ -74,3 +74,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST) += record_window/ record_job
 obj-$(CONFIG_SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST) += view_route/ srcu_overlap/
 obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_OF_KUNIT_TEST) += of_rate/ platform_of/
 obj-$(CONFIG_SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST) += spanpool/ spanpool_test/
+obj-$(CONFIG_SAMPLE_BLOOD_STATIC_BRANCH_KUNIT_TEST) += static_branch/

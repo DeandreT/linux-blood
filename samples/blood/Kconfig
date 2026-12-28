@@ -543,4 +543,17 @@ config SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST
 	  No device, display or external client. Only for a disposable
 	  headless software TCG guest with no external inputs.
 
+config SAMPLE_BLOOD_STATIC_BRANCH_KUNIT_TEST
+	bool "Blood private static branch decisions (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !ACPI && !NET && !IOMMU_SUPPORT
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Pass a private static branch observation to a Blood batch policy.
+	  Only for a disposable, isolated, headless x86-64 software TCG guest.
+	  Exercise the configured Linux branch implementation without changing it.
+
 endif # BLOOD

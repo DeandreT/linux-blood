@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_batch
+
+/// Release a synthetic batch earlier in express mode.
+/// Return 0 to wait, 1 to release, or 2 for an invalid observation.
+@c_fn("blood_batch_decision", signal_safe: true)
+pub fn blood_batch_decision(express: u32, percent: u32) -> u32 {
+    if express > 1 || percent > 100 { return 2 }
+    let threshold: u32 = if express == 1 { 40 } else { 80 }
+    if percent >= threshold { 1 } else { 0 }
+}
