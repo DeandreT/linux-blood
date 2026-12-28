@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_spi_status
+
+@overflow(wrap)
+priv fn after_unit(status: i32, next: u64) -> u64 {
+    if status < 0i32 { return bk.fail_errno((0i32 - status).to_u16()) }
+    next
+}
+
+priv fn probe(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 && reply == 0u64 { return bk.acquire_ready(1u8) }
+    if pc == 1u8 { return after_unit(bk.acquire_ready_result(reply), bk.acquire_enable(2u8)) }
+    if pc == 2u8 { return after_unit(bk.acquire_enable_result(reply), bk.gpio_set(true, 3u8)) }
+    if pc == 3u8 { return after_unit(bk.gpio_set_result(reply), bk.publish_temp(4u8)) }
+    if pc == 4u8 { return after_unit(bk.hwmon_publish_result(reply), bk.finish(0i32)) }
+    0u64
+}
+
+@overflow(wrap)
+priv fn read_temp(pc: u8, reply: u64) -> u64 {
+    if pc == 0u8 && reply == 0u64 { return bk.gpio_get(1u8) }
+    if pc == 1u8 {
+        let ready = bk.gpio_get_result(reply)
+        if ready < 0i32 { return bk.fail_errno((0i32 - ready).to_u16()) }
+        if ready == 0i32 { return bk.fail_errno(11u16) } // EAGAIN
+        return bk.spi_read_be16(0x02u8, 2u8)
+    }
+    if pc == 2u8 {
+        let word = bk.spi_read_be16_result(reply)
+        if word < 0i32 { return bk.fail_errno((0i32 - word).to_u16()) }
+        let bits = word.to_u32()
+        if (bits & 0x0eu32) != 0u32 { return bk.fail_errno(71u16) } // EPROTO
+        if (bits & 1u32) != 0u32 { return bk.fail_errno(5u16) } // EIO
+        // The checked BE16 reply is already in CPU order. Sign-extend bits 15–4.
+        let raw = (bits >> 4u32).to_i32()
+        let count = if raw >= 2048i32 { raw - 4096i32 } else { raw }
+        if count < -320i32 || count > 1000i32 { return bk.fail_errno(34u16) } // ERANGE
+        return bk.finish(count * 125i32)
+    }
+    0u64
+}
+
+@c_fn("bk_spi_status_step_v1", signal_safe: true)
+pub fn bk_spi_status_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 1u8 ||
+        bk.channel(event) != 0u8 || bk.saved(event) != 0u16 || bk.flags(event) != 0u8 {
+        return 0u64
+    }
+    if bk.entry(event) == 1u8 { return probe(bk.pc(event), reply) }
+    if bk.entry(event) == 2u8 { return read_temp(bk.pc(event), reply) }
+    0u64
+}

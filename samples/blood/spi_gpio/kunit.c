@@ -9,6 +9,7 @@
 #include <linux/gpio/machine.h>
 #include <linux/gpio/property.h>
 #include <linux/limits.h>
+#include <linux/string.h>
 #include <linux/unaligned.h>
 
 enum bk_test_line {
@@ -39,6 +40,7 @@ struct bk_fixture {
 	struct spi_device *spi;
 	unsigned int requests[BK_LINES];
 	unsigned int frees[BK_LINES];
+	bool status_client;
 	bool reject_enable;
 	bool fail_assert;
 	bool enabled;
@@ -126,7 +128,8 @@ static int bk_host_message(struct spi_controller *host, struct spi_message *msg)
 	tx = list_first_entry(&msg->transfers, struct spi_transfer, transfer_list);
 	rx = list_last_entry(&msg->transfers, struct spi_transfer, transfer_list);
 	if (!tx->tx_buf || tx->rx_buf || tx->len != 1 || tx->cs_change ||
-	    *(const u8 *)tx->tx_buf != 0x01 || !rx->rx_buf || rx->tx_buf || rx->len != 2)
+	    *(const u8 *)tx->tx_buf != (f->status_client ? 0x02 : 0x01) ||
+	    !rx->rx_buf || rx->tx_buf || rx->len != 2)
 		goto done;
 
 	msg->status = f->spi_error;
@@ -205,6 +208,8 @@ static void bk_add_client(struct kunit *test)
 		.controller_data = f,
 	};
 
+	if (f->status_client)
+		strscpy(info.modalias, "blood-spi-status", sizeof(info.modalias));
 	f->spi = spi_new_device(f->host, &info);
 	KUNIT_ASSERT_NOT_NULL(test, f->spi);
 	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, bk_unregister_spi, f->spi), 0);
@@ -231,14 +236,15 @@ static int bk_read_input(struct bk_fixture *f, long *value)
 {
 	struct device *dev = &f->spi->dev;
 	struct device *child;
-	int ret = -ENODEV;
+	int ret = -ENOENT; /* Only the callback may report -ENODEV. */
 
 	guard(device)(dev);
-	if (dev->driver != &bk_temp_driver.driver || !spi_get_drvdata(f->spi))
-		return -ENODEV;
+	if (dev->driver != (f->status_client ? &bk_status_driver.driver : &bk_temp_driver.driver) ||
+	    !spi_get_drvdata(f->spi))
+		return ret;
 	child = device_find_any_child(dev);
 	if (!child)
-		return -ENODEV;
+		return ret;
 	if (child->class && !strcmp(child->class->name, "hwmon") &&
 	    dev_get_drvdata(child) == spi_get_drvdata(f->spi)) {
 		guard(hwmon_lock)(child);
@@ -360,6 +366,152 @@ static void bk_shutdown_test(struct kunit *test)
 	bk_expect_unbound(test);
 }
 
+/* Exercise the real ready edge, then change only the command at PC 1. */
+static void bk_check_command(struct kunit *test, u8 opposite)
+{
+	struct bk_fixture *f = test->priv;
+	struct bk_call call = { .entry = BK_ENTRY_READ_TEMP, .bus = BK_BUS_SPI };
+	struct bk_request ready = {
+		.op = BK_OP_GPIO_GET, .role = BK_ROLE_READY, .resume = 1,
+	};
+	struct bk_request read = {
+		.op = BK_OP_SPI_READ_BE16, .role = BK_ROLE_SPI, .resume = 2, .arg = opposite,
+	};
+	struct device_driver *driver = f->status_client ? &bk_status_driver.driver :
+							 &bk_temp_driver.driver;
+	struct bk_spi_temp *temp;
+	int ret;
+
+	guard(device)(&f->spi->dev);
+	KUNIT_EXPECT_PTR_EQ(test, f->spi->dev.driver, driver);
+	if (f->spi->dev.driver != driver)
+		return;
+	temp = spi_get_drvdata(f->spi);
+	KUNIT_EXPECT_NOT_NULL(test, temp);
+	if (!temp)
+		return;
+	KUNIT_EXPECT_PTR_EQ(test, temp->binding,
+			    f->status_client ? &bk_status_binding : &bk_temp_binding);
+	guard(mutex)(&temp->lock);
+	KUNIT_EXPECT_TRUE(test, temp->online);
+	if (!temp->online)
+		return;
+	ret = bk_temp_dispatch(temp, &call, &ready);
+	KUNIT_EXPECT_EQ(test, ret, 1);
+	if (ret != 1)
+		return;
+	bk_resume(&call, &ready, ret);
+	KUNIT_EXPECT_EQ(test, bk_temp_dispatch(temp, &call, &read), -EPROTO);
+	KUNIT_EXPECT_EQ(test, f->messages, 0U);
+}
+
+static void bk_temp_command_test(struct kunit *test)
+{
+	struct bk_fixture *f = test->priv;
+
+	bk_add_client(test);
+	f->ready = 1;
+	bk_check_command(test, 0x02);
+}
+
+static void bk_status_rollback_test(struct kunit *test)
+{
+	struct bk_fixture *f = test->priv;
+
+	f->status_client = true;
+	f->fail_assert = true;
+	bk_add_client(test);
+	KUNIT_EXPECT_EQ(test, f->assertions, 1U);
+	KUNIT_EXPECT_EQ(test, f->messages, 0U);
+	bk_expect_unbound(test);
+}
+
+static void bk_status_io_test(struct kunit *test)
+{
+	struct bk_fixture *f = test->priv;
+	long value = LONG_MAX;
+
+	f->status_client = true;
+	bk_add_client(test);
+	KUNIT_ASSERT_TRUE(test, f->enabled);
+	KUNIT_EXPECT_EQ(test, bk_read_input(f, &value), -EAGAIN);
+	KUNIT_EXPECT_EQ(test, value, LONG_MAX);
+	KUNIT_EXPECT_EQ(test, f->messages, 0U);
+	f->ready = -EIO;
+	KUNIT_EXPECT_EQ(test, bk_read_input(f, &value), -EIO);
+	KUNIT_EXPECT_EQ(test, value, LONG_MAX);
+	KUNIT_EXPECT_EQ(test, f->messages, 0U);
+	f->ready = 1;
+	bk_check_command(test, 0x01);
+	f->spi_error = -EREMOTEIO;
+	KUNIT_EXPECT_EQ(test, bk_read_input(f, &value), -EREMOTEIO);
+	KUNIT_EXPECT_EQ(test, value, LONG_MAX);
+	KUNIT_EXPECT_EQ(test, f->messages, 1U);
+}
+
+static void bk_status_words_test(struct kunit *test)
+{
+	static const struct {
+		u16 word;
+		int error;
+		long value;
+	} samples[] = {
+		{ 0xebf0, -ERANGE, LONG_MAX },
+		{ 0xec00, 0, -40000 },
+		{ 0xfff0, 0, -125 },
+		{ 0x0000, 0, 0 },
+		{ 0x0010, 0, 125 },
+		{ 0x0c80, 0, 25000 },
+		{ 0x3e80, 0, 125000 },
+		{ 0x3e90, -ERANGE, LONG_MAX },
+		{ 0x0001, -EIO, LONG_MAX },
+		{ 0x8001, -EIO, LONG_MAX },
+		{ 0x0002, -EPROTO, LONG_MAX },
+		{ 0x0003, -EPROTO, LONG_MAX },
+		{ 0xffff, -EPROTO, LONG_MAX },
+	};
+	struct bk_fixture *f = test->priv;
+	unsigned int i;
+
+	f->status_client = true;
+	bk_add_client(test);
+	f->ready = 1;
+	for (i = 0; i < ARRAY_SIZE(samples); i++) {
+		long value = LONG_MAX;
+
+		f->word = samples[i].word;
+		KUNIT_EXPECT_EQ_MSG(test, bk_read_input(f, &value), samples[i].error,
+				    "word %#x", f->word);
+		KUNIT_EXPECT_EQ_MSG(test, value, samples[i].value, "word %#x", f->word);
+		KUNIT_EXPECT_EQ(test, f->messages, i + 1);
+	}
+	device_release_driver(&f->spi->dev);
+	bk_expect_unbound(test);
+}
+
+static void bk_status_shutdown_test(struct kunit *test)
+{
+	struct bk_fixture *f = test->priv;
+	long value = LONG_MAX;
+
+	f->status_client = true;
+	bk_add_client(test);
+	KUNIT_ASSERT_PTR_EQ(test, f->spi->dev.driver, &bk_status_driver.driver);
+	KUNIT_ASSERT_TRUE(test, f->enabled);
+	scoped_guard(device, &f->spi->dev)
+		bk_status_driver.shutdown(f->spi);
+	KUNIT_EXPECT_FALSE(test, f->enabled);
+	KUNIT_EXPECT_EQ(test, f->restores, 1U);
+	f->ready = 1;
+	KUNIT_EXPECT_EQ(test, bk_read_input(f, &value), -ENODEV);
+	KUNIT_EXPECT_EQ(test, value, LONG_MAX);
+	KUNIT_EXPECT_EQ(test, f->messages, 0U);
+	KUNIT_EXPECT_EQ(test, f->frees[BK_READY], 0U);
+	KUNIT_EXPECT_EQ(test, f->frees[BK_ENABLE], 0U);
+	device_release_driver(&f->spi->dev);
+	bk_expect_unbound(test);
+}
+
 static struct kunit_case bk_spi_gpio_cases[] = {
 	KUNIT_CASE(bk_acquire_rollback_test),
 	KUNIT_CASE(bk_assert_rollback_test),
@@ -367,6 +519,11 @@ static struct kunit_case bk_spi_gpio_cases[] = {
 	KUNIT_CASE(bk_be16_test),
 	KUNIT_CASE(bk_unbind_test),
 	KUNIT_CASE(bk_shutdown_test),
+	KUNIT_CASE(bk_temp_command_test),
+	KUNIT_CASE(bk_status_rollback_test),
+	KUNIT_CASE(bk_status_io_test),
+	KUNIT_CASE(bk_status_words_test),
+	KUNIT_CASE(bk_status_shutdown_test),
 	{}
 };
 

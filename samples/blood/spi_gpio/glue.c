@@ -16,7 +16,20 @@
 
 extern u64 bk_spi_gpio_step_v1(u64 event, u64 reply);
 
+#if IS_BUILTIN(CONFIG_SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST) && !defined(MODULE)
+#define BK_SPI_STATUS_TEST
+#define BK_SPI_STATUS_ID	"blood-spi-status"
+#define BK_SPI_STATUS_CMD	0x02
+extern u64 bk_spi_status_step_v1(u64 event, u64 reply);
+#endif
+
+struct bk_temp_binding {
+	const char *hwmon;
+	u8 command;
+};
+
 struct bk_spi_temp {
+	const struct bk_temp_binding *binding;
 	struct spi_device *spi;
 	struct bk_gpio gpio;
 	struct mutex lock;
@@ -63,7 +76,7 @@ static int bk_probe_step(struct bk_spi_temp *temp, const struct bk_call *call,
 		mutex_lock(&temp->lock);
 		temp->online = true;
 		mutex_unlock(&temp->lock);
-		return bk_devm_hwmon_publish_temp(&temp->spi->dev, "bloodspitemp",
+		return bk_devm_hwmon_publish_temp(&temp->spi->dev, temp->binding->hwmon,
 						  temp, &bk_temp_chip);
 	case 4:
 		if (bk_replied(call, BK_OP_PUBLISH_TEMP, BK_ROLE_TEMP, 0) &&
@@ -92,7 +105,7 @@ static int bk_temp_dispatch(struct bk_spi_temp *temp, const struct bk_call *call
 		break;
 	case 1:
 		if (bk_replied(call, BK_OP_GPIO_GET, BK_ROLE_READY, 1))
-			return bk_spi_read_be16(temp->spi, req, BK_SPI_TEMP_CMD, 2);
+			return bk_spi_read_be16(temp->spi, req, temp->binding->command, 2);
 		break;
 	case 2:
 		if (bk_replied(call, BK_OP_SPI_READ_BE16, BK_ROLE_SPI, (u16)call->reply) &&
@@ -104,7 +117,54 @@ static int bk_temp_dispatch(struct bk_spi_temp *temp, const struct bk_call *call
 	return -EPROTO;
 }
 
-BK_DEFINE_RUNNER(bk_temp_run, bk_spi_gpio_step_v1, bk_temp_dispatch, struct bk_spi_temp)
+static int bk_temp_probe(struct spi_device *spi);
+static void bk_temp_remove(struct spi_device *spi);
+static void bk_temp_shutdown(struct spi_device *spi);
+
+/* The bus table, command and named scalar leaf are a single declaration. */
+#define BK_SPI_BIND(tag, ident, chip_name, cmd, leaf)				\
+	static const struct bk_temp_binding tag##_binding = {			\
+		.hwmon = (chip_name), .command = (cmd),				\
+	};									\
+	static const struct spi_device_id tag##_ids[] = { { ident }, { } };	\
+	static struct spi_driver tag##_driver = {				\
+		.driver.name = (ident), .id_table = tag##_ids,			\
+		.probe = bk_temp_probe, .remove = bk_temp_remove,		\
+		.shutdown = bk_temp_shutdown,					\
+	};									\
+	BK_DEFINE_RUNNER(tag##_run, leaf, bk_temp_dispatch, struct bk_spi_temp)
+
+BK_SPI_BIND(bk_temp, BK_SPI_TEMP_ID, "bloodspitemp", BK_SPI_TEMP_CMD, bk_spi_gpio_step_v1)
+#ifdef BK_SPI_STATUS_TEST
+BK_SPI_BIND(bk_status, BK_SPI_STATUS_ID, "bloodspistatus", BK_SPI_STATUS_CMD, bk_spi_status_step_v1)
+static bool bk_status_fixture(struct spi_device *spi);
+#endif
+#undef BK_SPI_BIND
+
+static const struct bk_temp_binding *bk_temp_match(struct spi_device *spi)
+{
+	const struct spi_device_id *id = spi_get_device_id(spi);
+
+	if (spi->dev.driver == &bk_temp_driver.driver && id == bk_temp_ids)
+		return &bk_temp_binding;
+#ifdef BK_SPI_STATUS_TEST
+	if (spi->dev.driver == &bk_status_driver.driver && id == bk_status_ids &&
+	    bk_status_fixture(spi))
+		return &bk_status_binding;
+#endif
+	return NULL;
+}
+
+static int bk_temp_call(struct bk_spi_temp *temp, u8 entry, s32 *value)
+{
+	if (temp->binding == &bk_temp_binding)
+		return bk_temp_run(temp, entry, BK_BUS_SPI, 0, value);
+#ifdef BK_SPI_STATUS_TEST
+	if (temp->binding == &bk_status_binding)
+		return bk_status_run(temp, entry, BK_BUS_SPI, 0, value);
+#endif
+	return -ENODEV;
+}
 
 static int bk_temp_read(struct device *dev, enum hwmon_sensor_types type,
 			u32 attr, int channel, long *val)
@@ -119,7 +179,7 @@ static int bk_temp_read(struct device *dev, enum hwmon_sensor_types type,
 	guard(mutex)(&temp->lock);
 	if (!temp->online)
 		return -ENODEV;
-	ret = bk_temp_run(temp, BK_ENTRY_READ_TEMP, BK_BUS_SPI, 0, &sample);
+	ret = bk_temp_call(temp, BK_ENTRY_READ_TEMP, &sample);
 	if (!ret)
 		*val = sample;
 	return ret;
@@ -133,12 +193,13 @@ static void bk_temp_close(struct bk_spi_temp *temp)
 
 static int bk_temp_probe(struct spi_device *spi)
 {
+	const struct bk_temp_binding *binding = bk_temp_match(spi);
 	struct bk_spi_temp *temp;
 	s32 value;
 	int ret;
 
 	/* A driver override can bypass the bus ID table. */
-	if (!spi_get_device_id(spi))
+	if (!binding)
 		return -ENODEV;
 	if (spi->mode != SPI_MODE_0 || spi->bits_per_word != 8)
 		return -EOPNOTSUPP;
@@ -146,12 +207,13 @@ static int bk_temp_probe(struct spi_device *spi)
 	temp = devm_kzalloc(&spi->dev, sizeof(*temp), GFP_KERNEL);
 	if (!temp)
 		return -ENOMEM;
+	temp->binding = binding;
 	temp->spi = spi;
 	temp->gpio.dev = &spi->dev;
 	mutex_init(&temp->lock);
 	spi_set_drvdata(spi, temp);
 
-	ret = bk_temp_run(temp, BK_ENTRY_PROBE, BK_BUS_SPI, 0, &value);
+	ret = bk_temp_call(temp, BK_ENTRY_PROBE, &value);
 	if (ret) {
 		bk_temp_close(temp);
 		return dev_err_probe(&spi->dev, ret, "temperature probe failed\n");
@@ -173,19 +235,7 @@ static void bk_temp_shutdown(struct spi_device *spi)
 	bk_gpio_restore(&temp->gpio);
 }
 
-static const struct spi_device_id bk_temp_ids[] = {
-	{ BK_SPI_TEMP_ID },
-	{ }
-};
 MODULE_DEVICE_TABLE(spi, bk_temp_ids);
-
-static struct spi_driver bk_temp_driver = {
-	.driver.name = BK_SPI_TEMP_ID,
-	.id_table = bk_temp_ids,
-	.probe = bk_temp_probe,
-	.remove = bk_temp_remove,
-	.shutdown = bk_temp_shutdown,
-};
 module_spi_driver(bk_temp_driver);
 
 MODULE_DESCRIPTION("Blood synthetic SPI temperature sensor with GPIO handshaking");
@@ -193,4 +243,17 @@ MODULE_LICENSE("GPL");
 
 #if IS_ENABLED(CONFIG_SAMPLE_BLOOD_SPI_GPIO_KUNIT_TEST)
 #include "kunit.c"
+#endif
+
+#ifdef BK_SPI_STATUS_TEST
+/* No binding to a board device, even with a matching modalias. */
+static bool bk_status_fixture(struct spi_device *spi)
+{
+	struct spi_controller *host = spi->controller;
+
+	return host->setup == bk_host_setup && host->transfer_one_message == bk_host_message &&
+	       spi->controller_data && spi->controller_data == spi_controller_get_devdata(host);
+}
+
+builtin_driver(bk_status_driver, spi_register_driver);
 #endif
