@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_resource"
+    src: "."
+    toolchain: "0.0.23"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bk_resource_policy_v2", "bk_resource_size_v2", "bk_resource_read32_v2"]
+    }
+}

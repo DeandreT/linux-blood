@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_resource
+
+extern service Resource {
+    fn size(invocation: u64) -> i64 = "bk_resource_size_v2";
+    fn read32(invocation: u64, offset: u32) -> i64 = "bk_resource_read32_v2";
+}
+
+@c_fn("bk_resource_policy_v2", signal_safe: true)
+pub fn bk_resource_policy_v2(invocation: u64) -> i64 needs { Resource } {
+    let length = Resource.size(invocation)
+    if length < 0i64 { return length }
+    if length < 8i64 { return -34i64 }
+    let value = Resource.read32(invocation, 4u32)
+    if value < 0i64 { return value }
+    value & 65535i64
+}

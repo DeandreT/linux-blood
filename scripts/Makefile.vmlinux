@@ -68,8 +68,18 @@ cmd_link_vmlinux =							\
 	$(if $(ARCH_POSTLINK), $(MAKE) -f $(ARCH_POSTLINK) $@, true)
 
 targets += vmlinux.unstripped .vmlinux.export.o
+ifneq ($(filter y,$(CONFIG_SAMPLE_BLOOD_DIRECT_RESOURCE) $(CONFIG_SAMPLE_BLOOD_SCOPED_VALUE)),)
+quiet_cmd_blood_calls = BLOOD   $@
+      cmd_blood_calls = $(PYTHON3) -IB $(srctree)/scripts/blood/calls/calls.py final \
+	--clang "$(shell command -v "$(CC)")" --blood "$(BLOODC)" \
+	--image "$(abspath $@)" --config "$(abspath include/config/auto.conf)" \
+	--selectors "$(CONFIG_SAMPLE_BLOOD_DIRECT_RESOURCE):$(CONFIG_SAMPLE_BLOOD_SCOPED_VALUE)"
+endif
 vmlinux.unstripped: scripts/link-vmlinux.sh vmlinux.o .vmlinux.export.o $(KBUILD_LDS) FORCE
 	+$(call if_changed_dep,link_vmlinux)
+ifneq ($(filter y,$(CONFIG_SAMPLE_BLOOD_DIRECT_RESOURCE) $(CONFIG_SAMPLE_BLOOD_SCOPED_VALUE)),)
+	$(call cmd,blood_calls)
+endif
 ifdef CONFIG_DEBUG_INFO_BTF
 vmlinux.unstripped: $(RESOLVE_BTFIDS) $(srctree)/scripts/gen-btf.sh
 endif

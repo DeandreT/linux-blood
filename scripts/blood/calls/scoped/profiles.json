@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "toolchain": "0.0.23",
+  "service": "scoped_value_v1",
+  "consumers": {
+    "alarm": {"input_max": 4095, "output_max": 1},
+    "budget": {"input_max": 4095, "output_max": 100}
+  }
+}

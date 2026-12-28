@@ -2,6 +2,34 @@
 
 if BLOOD
 
+if SAMPLES && KUNIT=y && X86_64 && CC_IS_CLANG && AS_IS_LLVM && LD_IS_LLD
+if UNWINDER_FRAME_POINTER && FRAME_POINTER && STACK_VALIDATION && OBJTOOL && OBJTOOL_WERROR
+if !AUTOFDO_CLANG && !PROPELLER_CLANG && !LTO && !CFI && !X86_KERNEL_IBT && !CALL_PADDING
+if !MITIGATION_RETHUNK && !MITIGATION_SLS && !MITIGATION_CALL_DEPTH_TRACKING
+if !KASAN && !KMSAN && !KCSAN && !UBSAN && !KCOV && !GCOV_KERNEL
+if !KLP_BUILD && !FUNCTION_TRACER && !SHADOW_CALL_STACK
+if !DEBUG_INFO_SPLIT && !DEBUG_INFO_REDUCED && !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+
+config SAMPLE_BLOOD_DIRECT_RESOURCE
+	bool "KUnit tests for Blood direct resource calls"
+	help
+	  Test a built-in bounded resource reader and its two local operations.
+	  Requires the offline Blood compiler and adjacent LLVM tools.
+
+config SAMPLE_BLOOD_SCOPED_VALUE
+	bool "KUnit tests for Blood scoped value calls"
+	help
+	  Test the built-in alarm and budget policies with a shared value
+	  service on synthetic devices. Requires the offline Blood compiler.
+
+endif
+endif
+endif
+endif
+endif
+endif
+endif
+
 config SAMPLE_BLOOD_MINIMAL
 	tristate "Blood hysteresis sample"
 	depends on m

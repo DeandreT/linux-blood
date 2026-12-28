@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_alarm
+
+fn decide(value: i64) -> u32 {
+    if value >= 3000i64 { return 1u32 }
+    0u32
+}
+
+@c_fn("bk_alarm_policy_v3", signal_safe: true)
+pub fn bk_alarm_policy_v3(scope: u64) -> i64 needs { ScopedValue } {
+    let value = ScopedValue.snapshot(scope)
+    if value < 0i64 { return value }
+    ScopedValue.propose(scope, decide(value))
+}

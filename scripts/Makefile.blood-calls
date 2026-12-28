@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Built-in closed profiles only. The v1 leaf rule never includes this file.
+CFLAGS_$(blood-runtime).o += -g -gdwarf-4 -fstandalone-debug -fstack-usage
+CFLAGS_tests.o += -fstack-usage
+
+blood-dir := $(srctree)/scripts/blood/calls
+blood-cc := $(shell command -v "$(CC)")
+blood-peers := $(addprefix $(dir $(blood-cc)),llvm-link llvm-extract opt llc \
+	llvm-objdump llvm-readelf llvm-dwarfdump ld.lld)
+blood-common := $(blood-dir)/calls.py $(blood-dir)/edges.py $(blood-dir)/direct.py $(blood-dir)/direct_check.py \
+	$(blood-dir)/scoped/verify.py $(blood-dir)/scoped/profile.py \
+	$(blood-dir)/scoped/flow.py $(blood-dir)/scoped/build.py \
+	$(blood-dir)/scoped/profiles.json $(blood-dir)/scoped/controls.py \
+	$(blood-dir)/scoped/gate_controls.py $(srctree)/scripts/Makefile.blood-calls \
+	$(kbuild-file) $(srctree)/scripts/Makefile.vmlinux $(addprefix $(src)/,$(blood-local)) include/config/auto.conf \
+	$(filter /%,$(BLOODC)) $(blood-cc) $(blood-peers)
+
+blood-args = --clang "$(blood-cc)" --config "$(abspath include/config/auto.conf)" \
+	--blood "$(or $(filter /%,$(BLOODC)),$(error BLOODC must be absolute))" \
+	--object "$(abspath $@)" --key "$(basename $(notdir $@))" \
+	--contract "0.0.23:304e45c1:ce5d0f30:23.1.7:x86-64:kernel:static:fp:O2" \
+	--members "package.blood policy.blood" \
+	--package "$(abspath $(src))"
+blood-driver = $(PYTHON3) -IB $(blood-dir)/calls.py
+quiet_cmd_scoped_call = BLOOD   $@
+      cmd_scoped_call = trap 'rm -f $@ $(@:.o=.su) $(@:.o=.pending) $(@:.o=.calls.json) $(@:.o=.pre-objtool)' EXIT ; \
+	$(blood-driver) build $(blood-args) \
+	$(if $(objtool-enabled),$(cmd_objtool),$(error Blood calls require per-object objtool)) ; \
+	$(blood-driver) checked $(blood-args) ; trap - EXIT
+
+define rule_scoped_call
+	$(call cmd_and_savecmd,scoped_call)
+	$(call cmd,gen_objtooldep)
+endef
+
+# A missing C report invalidates its producing object. Keep the regular
+# C recipe (including fixdep and objtool); never manufacture a second report.
+$(obj)/.missing-call-report:
+	@:
+$(foreach stem,$(blood-runtime) tests,$(if $(wildcard $(obj)/$(stem).su),,$(eval $(obj)/$(stem).o: $(obj)/.missing-call-report)))
+$(obj)/$(blood-runtime).su $(obj)/tests.su: $(obj)/%.su: $(obj)/%.o
+	@test -s "$@"
+
+ifeq ($(blood-runtime),scope)
+$(obj)/alarm.o $(obj)/budget.o: $(obj)/%.o: $(blood-dir)/scoped/consumers/%.blood
+endif
+$(addprefix $(obj)/,$(addsuffix .o,$(blood-policies))): $(obj)/$(blood-runtime).o $(obj)/tests.o \
+	$(obj)/$(blood-runtime).su $(obj)/tests.su $(blood-common) FORCE
+	$(if $(and $(wildcard $(@:.o=.su)),$(wildcard $(@:.o=.calls.json)),$(wildcard $(@:.o=.pre-objtool))),$(call if_changed_rule,scoped_call),$(rule_scoped_call))

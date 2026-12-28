@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk_budget
+
+fn decide(value: i64) -> u32 {
+    if value < 512i64 { return 10u32 }
+    if value < 2048i64 { return 40u32 }
+    90u32
+}
+
+@c_fn("bk_budget_policy_v3", signal_safe: true)
+pub fn bk_budget_policy_v3(scope: u64) -> i64 needs { ScopedValue } {
+    let value = ScopedValue.snapshot(scope)
+    if value < 0i64 { return value }
+    ScopedValue.propose(scope, decide(value))
+}
