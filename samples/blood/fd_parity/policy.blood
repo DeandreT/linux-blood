@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_fd_parity
+
+// Keep the even sequence numbers in a decimated stream.
+@c_fn("bk_fd_parity_v1", signal_safe: true)
+pub fn bk_fd_parity_v1(event: u64, reply: u64) -> u64 {
+    if !bk.fd_offer_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 { return bk.fd_reserve() }
+    if bk.pc(event) == 1u8 {
+        if (bk.result(reply).to_u8() & 1u8) != 0u8 { return bk.fd_discard() }
+        return bk.fd_publish()
+    }
+    bk.fd_complete(event, reply)
+}

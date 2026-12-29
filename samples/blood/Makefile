@@ -94,3 +94,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_IRQ_HANDOFF_KUNIT_TEST) += irq_lanes/ irq_bucket/ irq_
 obj-$(CONFIG_SAMPLE_BLOOD_THERM_READ_KUNIT_TEST) += therm_read/
 obj-$(CONFIG_SAMPLE_BLOOD_VIRTUAL_SCAN_KUNIT_TEST) += virtual_blank/ virtual_count/ virtual_scan/
 obj-$(CONFIG_SAMPLE_BLOOD_BITMAP_IDS_KUNIT_TEST) += id_offer/ id_capacity/ bitmap_ids/
+obj-$(CONFIG_SAMPLE_BLOOD_FD_LIFETIME_KUNIT_TEST) += fd_parity/ fd_floor/ fd_lifetime/
