@@ -750,4 +750,18 @@ config SAMPLE_BLOOD_FD_LIFETIME_KUNIT_TEST
 	  Exercise a single private descriptor slot in each isolated software
 	  TCG test worker. No user process or device. If unsure, say N.
 
+config SAMPLE_BLOOD_SCOPED_MUTEX_KUNIT_TEST
+	bool "Blood scoped mutex decisions"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY
+	depends on !NET && !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Update or sample a private counter in an isolated UP software TCG
+	  guest. No hardware or userspace. If unsure, say N.
+
 endif # BLOOD

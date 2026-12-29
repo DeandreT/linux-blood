@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_mutex_sample
+
+// Publish 256 for a deferred sample, distinct from every counter byte.
+@c_fn("bk_mutex_sample_v1", signal_safe: true)
+pub fn bk_mutex_sample_v1(event: u64, reply: u64) -> u64 {
+    if !bk.mutex_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.pc(event)
+    if step == 0u8 { return bk.mutex_try_lock() }
+    if step == 1u8 && bk.previous_op(reply) == 0xf1u8 {
+        if bk.result(reply) == 0i32 { return bk.finish(256i32) }
+        return bk.mutex_read()
+    }
+    if step == 2u8 { return bk.finish(bk.result(reply)) }
+    0u64
+}

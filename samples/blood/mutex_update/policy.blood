@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_mutex_update
+
+// Count one more event, refusing to wrap a full counter.
+@c_fn("bk_mutex_update_v1", signal_safe: true)
+pub fn bk_mutex_update_v1(event: u64, reply: u64) -> u64 {
+    if !bk.mutex_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let step = bk.pc(event)
+    if step == 0u8 { return bk.mutex_lock() }
+    if step == 1u8 && bk.previous_op(reply) == 0xf0u8 { return bk.mutex_read() }
+    if step == 2u8 {
+        let count = bk.result(reply)
+        if count == 255i32 { return bk.fail_errno(75u16) }
+        return bk.mutex_write((count + 1i32).to_u8())
+    }
+    if step == 3u8 { return bk.finish(bk.result(reply)) }
+    0u64
+}
