@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_timer_followup
+
+// A six-bit signal quality of 40 or more is ready. Otherwise ask for
+// another observation. Only the owner knows whether a retry remains.
+@c_fn("bk_timer_followup_v1", signal_safe: true)
+pub fn bk_timer_followup_v1(event: u64, reply: u64) -> u64 {
+    if !bk.timing_event(event) || bk.pc(event) != 0u8 || reply != 0u64 { return 0u64 }
+    let quality = bk.channel(event)
+    if quality >= 64u8 { return 0u64 }
+    if quality < 40u8 { return bk.finish(1i32) }
+    bk.finish(0i32)
+}

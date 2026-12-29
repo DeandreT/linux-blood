@@ -96,3 +96,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_VIRTUAL_SCAN_KUNIT_TEST) += virtual_blank/ virtual_cou
 obj-$(CONFIG_SAMPLE_BLOOD_BITMAP_IDS_KUNIT_TEST) += id_offer/ id_capacity/ bitmap_ids/
 obj-$(CONFIG_SAMPLE_BLOOD_FD_LIFETIME_KUNIT_TEST) += fd_parity/ fd_floor/ fd_lifetime/
 obj-$(CONFIG_SAMPLE_BLOOD_SCOPED_MUTEX_KUNIT_TEST) += mutex_update/ mutex_sample/ scoped_mutex/
+obj-$(CONFIG_SAMPLE_BLOOD_TIMER_FOLLOWUP_KUNIT_TEST) += timer_followup/
