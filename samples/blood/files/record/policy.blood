@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 namespace blood_record
 
+priv fn checked_write_limit(n: u8) -> u8 {
+    assert n > 0u8 && n <= 128u8
+    n
+}
+
+pub const WRITE_LIMIT: u8 = checked_write_limit(128u8)
+
 @c_fn("bk_record_step_v1", signal_safe: true)
 pub fn bk_record_step_v1(event: u64, reply: u64) -> u64 {
     if !bk.file_event(event) { return 0u64 }
@@ -9,7 +16,7 @@ pub fn bk_record_step_v1(event: u64, reply: u64) -> u64 {
     if bk.file_is_register(event) { return bk.file_register() }
     if bk.file_is_open(event) { return bk.file_open(17u16) }
     if bk.file_is_read(event) { return bk.file_read(128u8) }
-    if bk.file_is_write(event) { return bk.file_write(128u8) }
+    if bk.file_is_write(event) { return bk.file_write(WRITE_LIMIT) }
     if bk.file_is_get(event) { return bk.file_get() }
     if bk.file_is_set(event) { return bk.file_set() }
     if bk.file_is_hello(event) { return bk.file_hello() }
