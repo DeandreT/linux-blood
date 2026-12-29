@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Closed vocabulary. Only fixed rows reach the shell, never descriptor text.
+override bll-keys := series.default.status series.other.status palette.default.offset palette.other.offset \
+		     series.default.offset series.other.offset palette.default.status palette.other.status
+ifeq ($(strip $(blood-life-logs)),)
+$(error missing Blood lifecycle log declarations)
+endif
+ifneq ($(filter-out $(bll-keys),$(blood-life-logs)),)
+$(error unknown Blood lifecycle log declaration)
+endif
+ifneq ($(words $(blood-life-logs)),$(words $(sort $(blood-life-logs))))
+$(error duplicate Blood lifecycle log declaration)
+endif
+
+# Fixed IDs survive reordering. Do not infer an ID from a runtime channel.
+override bll-series.default.status := BK_LIFE_LOG(series, BKL_DEFAULT, status, series_default, 201)
+override bll-series.other.status := BK_LIFE_LOG(series, BKL_OTHER, status, series_other, 202)
+override bll-palette.default.offset := BK_LIFE_LOG(palette, BKL_DEFAULT, offset, palette_default, 203)
+override bll-palette.other.offset := BK_LIFE_LOG(palette, BKL_OTHER, offset, palette_other, 204)
+override bll-series.default.offset := BK_LIFE_LOG(series, BKL_DEFAULT, offset, series_default, 205)
+override bll-series.other.offset := BK_LIFE_LOG(series, BKL_OTHER, offset, series_other, 206)
+override bll-palette.default.status := BK_LIFE_LOG(palette, BKL_DEFAULT, status, palette_default, 207)
+override bll-palette.other.status := BK_LIFE_LOG(palette, BKL_OTHER, status, palette_other, 208)
+
+override filechk_blood_life_sites = printf '%s\n' '/* SPDX-License-Identifier: GPL-2.0-only */' \
+	$(foreach key,$(blood-life-logs),'$(bll-$(key))')
+
+$(obj)/blood-life-sites.h: $(kbuild-file) $(srctree)/scripts/Makefile.blood-life-log FORCE
+	$(call filechk,blood_life_sites)
+
+CFLAGS_tests.o += -I$(obj)
+$(obj)/tests.o: $(obj)/blood-life-sites.h

@@ -4,6 +4,14 @@ blood_logging-y := tests.o events.o offset.o status.o
 CFLAGS_tests.o += -Werror=format
 CFLAGS_events.o += -Werror=format
 
+# Live owner . scalar view . existing sample policy. Each tuple owns one site.
+clean-files += blood-life-sites.h
+ifeq ($(CONFIG_SAMPLE_BLOOD_LIFE_LOG_KUNIT_TEST),y)
+override blood-life-logs := series.default.status series.other.status \
+			    palette.default.offset palette.other.offset
+include $(srctree)/scripts/Makefile.blood-life-log
+endif
+
 # Keep both flat packages in one link unit, including for the module variant.
 bkl-adapter := $(srctree)/scripts/blood/compile.py
 bkl-api := $(abspath $(srctree)/blood/kernel)

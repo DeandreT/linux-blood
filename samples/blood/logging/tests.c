@@ -543,5 +543,9 @@ static struct kunit_suite logging_suite = {
 };
 kunit_test_suite(logging_suite);
 
+#ifdef CONFIG_SAMPLE_BLOOD_LIFE_LOG_KUNIT_TEST
+#include "life_samples.h"
+#endif
+
 MODULE_DESCRIPTION("Blood typed logging and tracepoint fixtures");
 MODULE_LICENSE("GPL");
