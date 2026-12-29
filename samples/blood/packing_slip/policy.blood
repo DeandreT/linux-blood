@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 namespace blood_packing
 
+// The original, approval and review records occupy slots 0 through 2.
+priv fn checked_capacity(n: u8) -> u8 {
+    assert n >= 3u8 && n <= 32u8
+    n
+}
+
+pub const DEFAULT_CAPACITY: u8 = checked_capacity(3u8)
+
 // Quantity occupies bits 4..15. Only fragile and rush may arrive on input.
 priv fn candidate(slot: u8, word: u32, disposition: u32) -> u64 {
     let changed = bk.k_replace(word, 12u32, disposition)
@@ -17,7 +25,7 @@ pub fn bk_packing_step_v1(event: u64, reply: u64) -> u64 {
         step > 7u8 { return 0u64 }
     if step == 0u8 {
         if reply != 0u64 { return 0u64 }
-        return bk.module_begin(bk.ModuleSpec { seed: 9u16, capacity: 3u8, radix: 10u8 })
+        return bk.module_begin(bk.ModuleSpec { seed: 9u16, capacity: DEFAULT_CAPACITY, radix: 10u8 })
     }
     let prior = bk.module_result(reply, 0xefu8 + step)
     if prior.error.code != 0u16 { return bk.module_fail(prior.error) }
