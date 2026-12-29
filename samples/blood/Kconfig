@@ -833,4 +833,18 @@ config SAMPLE_BLOOD_ITER_PREFIX_KUNIT_TEST
 	  Select a prefix of private immutable kernel vectors in an isolated
 	  UP software TCG guest. No external input. If unsure, say N.
 
+config SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST
+	bool "Blood recoverable private Maple range offers"
+	depends on SAMPLES && BLOOD=y && BLOOD_COLLECTIONS=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY
+	depends on !NET && !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Offer one private range, then relocate or abandon a conflict.
+	  For isolated UP software TCG fixtures only. If unsure, say N.
+
 endif # BLOOD

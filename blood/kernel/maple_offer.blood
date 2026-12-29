@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// The offer runner uses the collection family, but grants no legacy commands.
+pub enum MapleOutcome { Start, Inserted, Occupied, Abandoned, Failed, Invalid }
+
+pub fn maple_outcome(event: u64, reply: u64) -> MapleOutcome {
+    if !collection_event(event) || channel(event) != 0u8 { return .Invalid }
+    let step = pc(event)
+    let cmd = saved(event)
+    if step == 0u8 {
+        if cmd == 0u16 && reply == 0u64 { return .Start }
+        return .Invalid
+    }
+    if (reply >> 32u64) != 0xf3130000u64 { return .Invalid }
+    let abandoning = cmd == 17u16 && (step == 2u8 || step == 3u8)
+    if !abandoning && !(cmd == 15u16 && step == 1u8) &&
+        !(cmd == 16u16 && step == 2u8) { return .Invalid }
+    let code = result(reply)
+    if code < 0i32 && code >= -4095i32 { return .Failed }
+    if abandoning {
+        if code == 0i32 { return .Abandoned }
+        return .Invalid
+    }
+    if code == 1i32 { return .Inserted }
+    if code == 2i32 { return .Occupied }
+    .Invalid
+}
+
+pub fn maple_offer(first: u8, last: u8, value: u8) -> u64 {
+    request(0xf3u8, 19u8, 1u8, 15u16,
+        (first.to_u32() << 16u32) | (last.to_u32() << 8u32) | value.to_u32())
+}
+
+pub fn maple_relocate(first: u8, last: u8) -> u64 {
+    request(0xf3u8, 19u8, 2u8, 16u16,
+        (first.to_u32() << 16u32) | (last.to_u32() << 8u32))
+}
+
+pub fn maple_abandon(event: u64) -> u64 {
+    if pc(event) == 1u8 { return request(0xf3u8, 19u8, 2u8, 17u16, 0u32) }
+    if pc(event) == 2u8 { return request(0xf3u8, 19u8, 3u8, 17u16, 0u32) }
+    0u64
+}

@@ -75,7 +75,28 @@ void bk_collection_end(struct bk_collection *owner, int status);
 
 #if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
 bool bk_collection_wait_revoked(struct bk_collection *owner);
+#endif
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST) || \
+	IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
 void bk_collection_fail_after(struct bk_collection *owner, int successes);
 unsigned int bk_collection_allocated(struct bk_collection *owner);
+#endif
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
+/* Separate dispatcher. These commands are outside all legacy grants. */
+enum bk_offer_command { BK_OFFER = 15, BK_RELOCATE, BK_ABANDON };
+enum bk_offer_result { BK_INSERTED = 1, BK_OCCUPIED };
+
+struct bk_offer {
+	struct bk_collection *owner;
+	struct bk_record *pending;
+	bool allow_retry, retried;
+};
+
+int bk_offer_begin(struct bk_offer *tx, struct bk_collection *owner, bool allow_retry);
+int bk_offer_dispatch(struct bk_offer *tx, const struct bk_call *call,
+		      const struct bk_request *req);
+int bk_offer_end(struct bk_offer *tx, int status);
+bool bk_offer_stored(struct bk_offer *tx, u8 index, const struct bk_record *record);
 #endif
 #endif /* _LINUX_BLOOD_COLLECTIONS_H */

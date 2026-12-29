@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_maple_relocate
+
+// A movable window has one alternate slot.
+@c_fn("bk_maple_relocate_v1", signal_safe: true)
+pub fn bk_maple_relocate_v1(event: u64, reply: u64) -> u64 {
+    match bk.maple_outcome(event, reply) {
+        .Start => bk.maple_offer(14u8, 17u8, 42u8),
+        .Inserted => bk.finish(1i32),
+        .Occupied if bk.pc(event) == 1u8 => bk.maple_relocate(20u8, 23u8),
+        .Occupied => bk.maple_abandon(event),
+        .Abandoned => bk.finish(0i32),
+        .Failed => bk.propagate(reply),
+        .Invalid => 0u64,
+    }
+}

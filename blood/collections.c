@@ -13,6 +13,8 @@
 #include <linux/xarray.h>
 
 #define BK_MAX_RECORDS	32
+#define BK_ACCOUNT_RECORDS (IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST) || \
+			    IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST))
 
 struct bk_record {
 	/* Separate ownership link: never used for list iteration or splicing. */
@@ -56,9 +58,14 @@ struct bk_collection {
 	bool closing;
 	u32 rights;
 	struct bk_call expected;
-#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
+	struct bk_offer *offer;
+#endif
+#if BK_ACCOUNT_RECORDS
 	int fail_after;
 	unsigned int allocated;
+#endif
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
 	struct completion revoked;
 #endif
 };
@@ -66,7 +73,7 @@ struct bk_collection {
 /* Fault injection covers owned node and bitmap allocations only. */
 static bool bk_fail_alloc(struct bk_collection *owner)
 {
-#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+#if BK_ACCOUNT_RECORDS
 	if (owner->fail_after >= 0)
 		return owner->fail_after-- == 0;
 #endif
@@ -75,7 +82,7 @@ static bool bk_fail_alloc(struct bk_collection *owner)
 
 static void bk_account(struct bk_collection *owner, int delta)
 {
-#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+#if BK_ACCOUNT_RECORDS
 	owner->allocated += delta;
 #endif
 }
@@ -536,8 +543,10 @@ struct bk_collection *bk_collection_create(enum bk_collection_kind kind, unsigne
 	mutex_init(&owner->lock);
 	owner->kind = kind;
 	owner->limit = limit;
-#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
+#if BK_ACCOUNT_RECORDS
 	owner->fail_after = -1;
+#endif
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST)
 	init_completion(&owner->revoked);
 #endif
 	owner->committed = bk_store_create(owner, limit);
@@ -661,7 +670,9 @@ bool bk_collection_wait_revoked(struct bk_collection *owner)
 {
 	return wait_for_completion_timeout(&owner->revoked, 2 * HZ) != 0;
 }
+#endif
 
+#if BK_ACCOUNT_RECORDS
 void bk_collection_fail_after(struct bk_collection *owner, int successes)
 {
 	guard(mutex)(&owner->lock);
@@ -672,5 +683,153 @@ unsigned int bk_collection_allocated(struct bk_collection *owner)
 {
 	guard(mutex)(&owner->lock);
 	return owner->allocated;
+}
+#endif
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
+/* A zero-initialized stack transaction stays at one address until end. */
+int bk_offer_begin(struct bk_offer *tx, struct bk_collection *owner, bool allow_retry)
+{
+	int ret;
+
+	if (tx->owner)
+		return -EBUSY;
+	if (owner->kind != BK_MAPLE)
+		return -EINVAL;
+	ret = bk_collection_begin(owner, 0, BIT(BK_INSERT), false);
+	if (ret)
+		return ret;
+	*tx = (struct bk_offer) { .owner = owner, .allow_retry = allow_retry };
+	owner->offer = tx;
+	return 0;
+}
+
+/* Pending records are not on any store list. Only a successful insert
+ * transfers ownership to the active copy; retry supplies no value byte.
+ */
+static int bk_place_offer(struct bk_offer *tx, u8 first, u8 last)
+{
+	struct bk_store *s = tx->owner->active;
+	struct bk_record *r = tx->pending;
+	int ret;
+
+	ret = mtree_insert_range(&s->mt, first, last, r, GFP_KERNEL);
+	if (ret)
+		return ret == -EEXIST ? BK_OCCUPIED : ret;
+	r->first = first;
+	r->last = last;
+	list_add_tail(&r->owned, &s->records);
+	s->count++;
+	tx->pending = NULL;
+	return BK_INSERTED;
+}
+
+static void bk_drop_offer(struct bk_offer *tx)
+{
+	if (tx->pending) {
+		bk_account(tx->owner, -1);
+		kfree(tx->pending);
+		tx->pending = NULL;
+	}
+}
+
+static int bk_offer_step(struct bk_offer *tx, const struct bk_request *req)
+{
+	struct bk_collection *owner = tx->owner;
+	u8 first = req->arg >> 16, last = req->arg >> 8;
+
+	if (req->saved == BK_ABANDON) {
+		if (req->arg || !tx->pending)
+			return -EPROTO;
+		bk_drop_offer(tx);
+		return 0;
+	}
+	if (last < first)
+		return -ERANGE;
+	if (req->saved == BK_OFFER) {
+		if (owner->expected.pc)
+			return -EALREADY;
+		if (owner->active->count >= owner->limit)
+			return -ENOSPC;
+		if (bk_fail_alloc(owner))
+			return -ENOMEM;
+		tx->pending = kzalloc_obj(*tx->pending);
+		if (!tx->pending)
+			return -ENOMEM;
+		bk_account(owner, 1);
+		tx->pending->value = req->arg & 0xff;
+	} else if (req->saved == BK_RELOCATE) {
+		if (!tx->pending || (req->arg & 0xff))
+			return -EPROTO;
+		if (!tx->allow_retry)
+			return -EACCES;
+		if (tx->retried)
+			return -EALREADY;
+		tx->retried = true;
+	} else {
+		return -EPROTO;
+	}
+	return bk_place_offer(tx, first, last);
+}
+
+int bk_offer_dispatch(struct bk_offer *tx, const struct bk_call *call,
+		      const struct bk_request *req)
+{
+	struct bk_collection *owner = tx->owner;
+	struct bk_call *want;
+	int ret;
+
+	if (!owner)
+		return -ESTALE;
+	lockdep_assert_held(&owner->lock);
+	if (owner->offer != tx)
+		return -EACCES;
+	want = &owner->expected;
+	if (owner->finished || bk_event(call) != bk_event(want) || call->reply != want->reply)
+		return -EPROTO;
+	if (req->op == BK_OP_FINISH) {
+		if (!want->pc || tx->pending || !bk_match(req, BK_OP_FINISH, 0, 0,
+							 (u32)want->reply))
+			return -EPROTO;
+		owner->finished = true;
+		return 0;
+	}
+	if (req->op != BK_MAPLE || req->role != BK_COLLECTION_ROLE ||
+	    req->resume != want->pc + 1 || req->resume >= BK_MAX_STEPS ||
+	    req->arg > 0xffffff)
+		return -EPROTO;
+	ret = bk_offer_step(tx, req);
+	if (ret >= 0)
+		bk_resume(want, req, ret);
+	return ret;
+}
+
+/* Native identity oracle while the transaction still owns the mutex. */
+bool bk_offer_stored(struct bk_offer *tx, u8 index, const struct bk_record *record)
+{
+	struct bk_collection *owner = tx->owner;
+
+	if (!owner || !record)
+		return false;
+	lockdep_assert_held(&owner->lock);
+	return owner->offer == tx && bk_lookup(owner, owner->active, index) == record;
+}
+
+int bk_offer_end(struct bk_offer *tx, int status)
+{
+	struct bk_collection *owner = tx->owner;
+
+	if (!owner)
+		return -ESTALE;
+	lockdep_assert_held(&owner->lock);
+	if (owner->offer != tx)
+		return -EACCES;
+	if (!status && !owner->finished)
+		status = -EPROTO;
+	bk_drop_offer(tx);
+	owner->offer = NULL;
+	*tx = (struct bk_offer) {};
+	bk_collection_end(owner, status);
+	return status;
 }
 #endif
