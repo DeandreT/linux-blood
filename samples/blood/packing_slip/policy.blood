@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_packing
+
+// Quantity occupies bits 4..15. Only fragile and rush may arrive on input.
+priv fn candidate(slot: u8, word: u32, disposition: u32) -> u64 {
+    let changed = bk.k_replace(word, 12u32, disposition)
+    if changed.is_error() { return changed.error().reject() }
+    bk.module_append(slot, changed.or_value(0u32).to_u16())
+}
+
+@c_fn("bk_packing_step_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_packing_step_v1(event: u64, reply: u64) -> u64 {
+    let step = bk.pc(event)
+    if bk.version(event) != 1u8 || bk.entry(event) != 0x96u8 || bk.bus(event) != 0x96u8 ||
+        bk.channel(event) != 0u8 || bk.flags(event) != 0u8 || bk.saved(event) != 0u16 ||
+        step > 7u8 { return 0u64 }
+    if step == 0u8 {
+        if reply != 0u64 { return 0u64 }
+        return bk.module_begin(bk.ModuleSpec { seed: 9u16, capacity: 3u8, radix: 10u8 })
+    }
+    let prior = bk.module_result(reply, 0xefu8 + step)
+    if prior.error.code != 0u16 { return bk.module_fail(prior.error) }
+    let word = prior.value
+    if step == 1u8 { return bk.module_parse_add(word.to_u16(), 10u8) }
+    if step == 7u8 {
+        if word != 0u32 { return bk.k_protocol().reject() }
+        return bk.finish(0i32)
+    }
+    if step == 2u8 {
+        let input = bk.k_flags(bk.k_ok(word), 0xfff3u32)
+        if input.checked().is_error() { return bk.k_range_error().reject() }
+        if !input.any(0xfff0u32) { return bk.fail_errno(22u16) }
+        return bk.module_append(0u8, word.to_u16())
+    }
+    if word < 16u32 { return bk.k_protocol().reject() }
+    let disposition = word & 12u32
+    let review = (word & 3u32) == 3u32
+    if step == 3u8 {
+        if disposition != 0u32 { return bk.k_protocol().reject() }
+        return candidate(1u8, word, 4u32)
+    }
+    // Retain the approved candidate in slot 1. Slot 2 records the review decision.
+    let latest = if review { 8u32 } else { 0u32 }
+    if step == 4u8 {
+        if disposition != 4u32 { return bk.k_protocol().reject() }
+        return candidate(2u8, word, latest)
+    }
+    if step == 5u8 {
+        if disposition != latest { return bk.k_protocol().reject() }
+        if review { return bk.module_inspect(2u8) }
+        return bk.module_inspect(1u8)
+    }
+    let expected = if review { 8u32 } else { 4u32 }
+    if disposition != expected { return bk.k_protocol().reject() }
+    bk.module_format(word.to_u16())
+}

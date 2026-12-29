@@ -77,3 +77,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST) += view_route/ srcu_overlap/
 obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_OF_KUNIT_TEST) += of_rate/ platform_of/
 obj-$(CONFIG_SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST) += spanpool/ spanpool_test/
 obj-$(CONFIG_SAMPLE_BLOOD_STATIC_BRANCH_KUNIT_TEST) += static_branch/
+obj-$(CONFIG_SAMPLE_BLOOD_CHECKED_PROJECTION_KUNIT_TEST) += packing_slip/
