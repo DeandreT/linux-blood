@@ -20,6 +20,7 @@ obj-$(CONFIG_SAMPLE_BLOOD_REGISTRATION_PLATFORM_KUNIT_TEST) += registration_plat
 obj-$(CONFIG_BLOOD_REG_KUNIT_TEST) += reg_kunit/
 
 obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_CLIENT) += platform_client/
+obj-$(CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST) += client_route/
 obj-$(CONFIG_SAMPLE_BLOOD_OWNED) += owned/
 obj-$(CONFIG_SAMPLE_BLOOD_OWNED_KUNIT_TEST) += owned_bytes/
 obj-$(CONFIG_SAMPLE_BLOOD_AUTHOR_ASSERT) += author_assert/ bkt_bytes/ bkt_index/

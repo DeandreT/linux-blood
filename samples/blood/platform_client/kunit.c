@@ -6,6 +6,9 @@ struct bk_pc_test {
 	struct i2c_adapter late;
 	struct i2c_adapter *active;
 	unsigned int transfers;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	struct bk_pc_trial trial;
+#endif
 };
 
 static u32 bk_pc_test_functions(struct i2c_adapter *adap)
@@ -53,6 +56,10 @@ static int bk_pc_test_init(struct kunit *test)
 	struct bk_pc_test *bus;
 	int ret;
 
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (!bk_tcg_guest())
+		return -EOPNOTSUPP;
+#endif
 	bus = kunit_kzalloc(test, sizeof(*bus), GFP_KERNEL);
 	if (!bus)
 		return -ENOMEM;
@@ -70,19 +77,18 @@ static int bk_pc_test_init(struct kunit *test)
 	return 0;
 }
 
-static struct platform_device *bk_pc_test_register(struct kunit *test,
-						   const struct property_entry *props,
-						   const struct i2c_adapter *expected)
+static struct platform_device *bk_pc_register_provider(struct kunit *test,
+				const struct property_entry *props,
+				const struct bk_pc_test_provider *provider)
 {
-	const struct bk_pc_test_provider provider = { .expected = expected };
 	struct platform_device *pdev;
 	int ret;
 
 	pdev = platform_device_alloc(BK_PC_FIXTURE, PLATFORM_DEVID_AUTO);
 	KUNIT_ASSERT_NOT_NULL(test, pdev);
-	if (expected) {
+	if (provider) {
 		pdev->dev.type = &bk_pc_test_type;
-		ret = platform_device_add_data(pdev, &provider, sizeof(provider));
+		ret = platform_device_add_data(pdev, provider, sizeof(*provider));
 		if (ret)
 			goto err_put;
 	}
@@ -99,6 +105,15 @@ err_put:
 	platform_device_put(pdev);
 	KUNIT_ASSERT_EQ_MSG(test, ret, 0, "platform registration failed");
 	return NULL;
+}
+
+static struct platform_device *bk_pc_test_register(struct kunit *test,
+						   const struct property_entry *props,
+						   const struct i2c_adapter *expected)
+{
+	const struct bk_pc_test_provider provider = { .expected = expected };
+
+	return bk_pc_register_provider(test, props, expected ? &provider : NULL);
 }
 
 static struct platform_device *bk_pc_test_add(struct kunit *test,
@@ -347,6 +362,10 @@ static void bk_pc_unbind_test(struct kunit *test)
 	bk_pc_check_bus(test, 0);
 }
 
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+#include "route.h"
+#endif
+
 static struct kunit_case bk_pc_cases[] = {
 	KUNIT_CASE(bk_pc_selection_test),
 	KUNIT_CASE(bk_pc_bad_property_test),
@@ -355,6 +374,12 @@ static struct kunit_case bk_pc_cases[] = {
 	KUNIT_CASE(bk_pc_revoke_test),
 	KUNIT_CASE(bk_pc_unbind_test),
 	KUNIT_CASE(bk_pc_isolation_test),
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	KUNIT_CASE(bk_route_unbind_test),
+	KUNIT_CASE(bk_route_shutdown_test),
+	KUNIT_CASE(bk_route_rollback_test),
+	KUNIT_CASE(bk_route_collision_test),
+#endif
 	{}
 };
 

@@ -12,3 +12,18 @@ config SAMPLE_BLOOD_PLATFORM_CLIENT_KUNIT_TEST
 	default KUNIT_ALL_TESTS
 	help
 	  Exercise actual platform and I2C registration with a private software bus.
+
+config SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	bool "Blood retained synthetic client policy tests"
+	depends on SAMPLE_BLOOD_PLATFORM_CLIENT_KUNIT_TEST && I2C=y
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && HYPERVISOR_GUEST && PREEMPT_COUNT && !PREEMPT_RT
+	depends on !SMP && !MODULES && !COMPILE_TEST && !KUNIT_ALL_TESTS
+	depends on !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	depends on !DEBUG_TEST_DRIVER_REMOVE && !DEBUG_KOBJECT_RELEASE
+	depends on !SYSFS && !DEBUG_FS && !NET && !ACPI && !OF
+	depends on !I2C_STUB && !I2C_CHARDEV && !I2C_MUX && !HWMON
+	default n
+	help
+	  Add a second policy to the existing private platform-client tests
+	  in an isolated software TCG guest. Observe registration only.

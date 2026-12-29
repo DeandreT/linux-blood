@@ -16,6 +16,9 @@ static const struct device_type bk_pc_test_type = {
 struct bk_pc_test_provider {
 	const struct i2c_adapter *expected;
 	bool switching;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	struct bk_pc_trial *trial;
+#endif
 };
 #endif
 
@@ -53,9 +56,18 @@ static const struct bk_pc_spec bk_pc_fixture = {
 
 BK_DEFINE_RUNNER(bk_pc_run, bk_platform_client_step_v1, bk_pc_dispatch, struct bk_pc)
 
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+#include <linux/blood/tcg_guest.h>
+extern u64 bk_client_route_v1(u64 event, u64 reply);
+BK_DEFINE_RUNNER(bk_route_run, bk_client_route_v1, bk_pc_dispatch, struct bk_pc)
+#endif
+
 static int bk_pc_probe(struct platform_device *pdev)
 {
 	struct bk_pc *ctx;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	struct bk_pc_trial *trial = NULL;
+#endif
 	s32 result;
 	int ret;
 
@@ -66,15 +78,33 @@ static int bk_pc_probe(struct platform_device *pdev)
 		/* No indexed lookup while the fixture exchanges providers. */
 		if (provider && provider->switching)
 			return -EPROBE_DEFER;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+		if (provider && provider->trial) {
+			if (!bk_tcg_guest() || !provider->expected)
+				return -ENODEV;
+			trial = provider->trial;
+		}
+#endif
 	}
 #endif
 	ctx = bk_pc_begin(pdev, &bk_pc_fixture);
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
-	ret = bk_pc_run(ctx, BK_ENTRY_PROBE, BK_BUS_PLATFORM, 0, &result);
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (trial) {
+		ctx->trial = trial;
+		ret = bk_route_run(ctx, BK_ENTRY_PROBE, BK_BUS_PLATFORM, 0, &result);
+		trial->status = ret;
+	} else
+#endif
+		ret = bk_pc_run(ctx, BK_ENTRY_PROBE, BK_BUS_PLATFORM, 0, &result);
 	if (ret)
 		return ret;
 	platform_set_drvdata(pdev, ctx);
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (trial)
+		trial->commits++;
+#endif
 	return 0;
 }
 

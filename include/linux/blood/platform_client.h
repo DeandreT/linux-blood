@@ -19,6 +19,22 @@
 #define BK_PC_PAIR		0xb5
 #define BK_PC_CREATE		0xb6
 
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+#define BK_PC_OBSERVE		0xb7
+
+/* Owned by the marked test, outlives failed initialization and devres.
+ * live is a non-owning identity witness, cleared before unregister.
+ */
+struct bk_pc_trial {
+	struct i2c_client *live;
+	bool reject;
+	u16 address;
+	int status;
+	unsigned int gets, creates, injections, commits, observations;
+	unsigned int unregisters, puts, order;
+};
+#endif
+
 /* Immutable driver-owned names. No firmware string becomes a client ID. */
 struct bk_pc_spec {
 	char platform[PLATFORM_NAME_SIZE];
@@ -42,6 +58,9 @@ struct bk_pc {
 	u32 addresses[2];
 	u8 next;
 	bool revoked;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	struct bk_pc_trial *trial;
+#endif
 };
 
 /*
@@ -134,6 +153,10 @@ static inline int bk_pc_get(struct bk_pc *ctx)
 		return ret;
 	}
 	ctx->adapter = adap;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (ctx->trial)
+		ctx->trial->gets++;
+#endif
 	return 0;
 }
 
@@ -152,6 +175,17 @@ static inline int bk_pc_create(struct bk_pc *ctx, u32 addr)
 	if (IS_ERR(client))
 		return PTR_ERR(client);
 	ctx->client = client;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (ctx->trial) {
+		ctx->trial->creates++;
+		ctx->trial->live = client;
+		ctx->trial->address = client->addr;
+		if (ctx->trial->reject) {
+			ctx->trial->injections++;
+			return 1; /* Successful create; ask Blood to reject commit. */
+		}
+	}
+#endif
 	return 0;
 }
 
@@ -164,12 +198,28 @@ static inline void bk_pc_revoke(void *data)
 		return;
 	ctx->revoked = true;
 	if (ctx->client) {
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+		if (ctx->trial)
+			ctx->trial->live = NULL;
+#endif
 		i2c_unregister_device(ctx->client);
 		ctx->client = NULL;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+		if (ctx->trial) {
+			ctx->trial->unregisters++;
+			ctx->trial->order = 10 * ctx->trial->order + 1;
+		}
+#endif
 	}
 	if (ctx->adapter) {
 		i2c_put_adapter(ctx->adapter);
 		ctx->adapter = NULL;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+		if (ctx->trial) {
+			ctx->trial->puts++;
+			ctx->trial->order = 10 * ctx->trial->order + 2;
+		}
+#endif
 	}
 }
 
@@ -196,6 +246,33 @@ static inline struct bk_pc *bk_pc_begin(struct platform_device *pdev,
 	return ctx;
 }
 
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+/* Serialized by the platform device lock, after a successful commit only. */
+static inline int bk_pc_observe(struct bk_pc *ctx, const struct bk_call *call,
+				const struct bk_request *req)
+{
+	struct i2c_client *client = ctx->client;
+	u64 reply;
+
+	if (!ctx->trial || ctx->next != 7 || dev_get_drvdata(ctx->dev) != ctx ||
+	    !client || client != ctx->trial->live || !ctx->adapter ||
+	    client->adapter != ctx->adapter || !device_is_registered(&client->dev) ||
+	    client->addr != ctx->trial->address)
+		return -ENODEV;
+	if (call->bus != BK_BUS_PLATFORM || call->channel || call->saved)
+		return -EPROTO;
+	if (!call->pc && !call->reply && bk_match(req, BK_PC_OBSERVE, BK_PC_ROLE, 1, 0)) {
+		ctx->trial->observations++;
+		return client->addr;
+	}
+	reply = (u64)BK_PC_OBSERVE << 56 | (u64)BK_PC_ROLE << 48 | client->addr;
+	if (call->pc == 1 && call->reply == reply &&
+	    bk_match(req, BK_OP_FINISH, 0, 0, client->addr))
+		return 0;
+	return -EPROTO;
+}
+#endif
+
 static inline int bk_pc_dispatch(struct bk_pc *ctx, const struct bk_call *call,
 				 const struct bk_request *req)
 {
@@ -204,6 +281,10 @@ static inline int bk_pc_dispatch(struct bk_pc *ctx, const struct bk_call *call,
 
 	if (ctx->revoked)
 		return -ENODEV;
+#ifdef CONFIG_SAMPLE_BLOOD_CLIENT_ROUTE_KUNIT_TEST
+	if (call->entry == BK_PC_OBSERVE)
+		return bk_pc_observe(ctx, call, req);
+#endif
 	if (call->entry != BK_ENTRY_PROBE || call->bus != BK_BUS_PLATFORM ||
 	    call->channel || call->pc != ctx->next || call->saved > 1)
 		return -EPROTO;

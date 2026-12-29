@@ -36,3 +36,15 @@ pub fn pc_create_client(address: u8) -> u64 {
     if address < 8u8 || address > 119u8 { return 0u64 }
     request(0xb6u8, 12u8, 7u8, 0u16, address.to_u32())
 }
+
+// Separate bound invocation. No caller-selected client or bus operation.
+pub fn pc_registered_address() -> u64 {
+    request(0xb7u8, 12u8, 1u8, 0u16, 0u32)
+}
+
+pub fn pc_registered_result(reply: u64) -> i32 {
+    if reply >> 32u64 != 0xb70c0000u64 { return -71i32 }
+    let address = result(reply)
+    if address < 8i32 || address > 119i32 { return -71i32 }
+    address
+}
