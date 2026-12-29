@@ -588,4 +588,17 @@ config SAMPLE_BLOOD_CHECKED_PROJECTION_KUNIT_TEST
 	  Check a Blood approval decision over three private RAM records.
 	  Only for a disposable, isolated, headless x86-64 software TCG guest.
 
+config SAMPLE_BLOOD_FILE_SET_KUNIT_TEST
+	bool "Blood checked file SET decisions (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !ACPI && !NET && !IOMMU_SUPPORT
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	depends on !SAMPLE_BLOOD_FILES_KUNIT_TEST
+	default n
+	help
+	  Exercise full-width validation with private per-open RAM and
+	  simulated copies. No registration, descriptor or user address.
+
 endif # BLOOD

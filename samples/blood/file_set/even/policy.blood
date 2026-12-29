@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_set_even
+
+// A nonempty number of paired items, across the full unsigned range.
+@c_fn("bk_set_even", signal_safe: true)
+pub fn bk_set_even(value: u32, reserved: u32) -> u32 {
+    if reserved != 0 || value == 0 || (value & 1u32) != 0 { return 0 }
+    1
+}

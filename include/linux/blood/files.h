@@ -277,8 +277,40 @@ static inline long bk_file_user_ioctl(struct bk_file *state, int action, void __
 #define BK_FILE_COMPAT
 #endif
 
+/* Only a complete, private snapshot can reach the scalar validator.
+ * The second input is reserved. The result is a verdict, never data.
+ */
+#define __BK_FILE_CHECKED_SET(state, src, copy_in, validate, commit)		\
+({										\
+	u32 __snapshot = 0;							\
+	int __ret = -EFAULT;							\
+										\
+	if (!copy_in(&__snapshot, src, sizeof(__snapshot))) {			\
+		u32 __decision = validate(__snapshot, 0U);			\
+										\
+		if (__decision == 1)						\
+			__ret = commit(state, BK_FILE_SET_VALUE, &__snapshot);	\
+		else								\
+			__ret = __decision ? -EPROTO : -ERANGE;			\
+	}									\
+	__ret;									\
+})
+
+#define BK_DEFINE_MISC(tag, policy) __BK_DEFINE_MISC(tag, policy, bk_file_user_ioctl)
+
+#define BK_DEFINE_MISC_CHECKED(tag, policy, validator)				\
+extern u32 validator(u32 value, u32 reserved);					\
+static long tag##_checked(struct bk_file *state, int action, void __user *arg)	\
+{										\
+	if (action != BK_FILE_SET_VALUE)					\
+		return bk_file_user_ioctl(state, action, arg);			\
+	return __BK_FILE_CHECKED_SET(state, arg, copy_from_user, validator,	\
+				     bk_file_scalar);				\
+}										\
+__BK_DEFINE_MISC(tag, policy, tag##_checked)
+
 /* Instantiate direct calls to one policy and a fixed native fops table. */
-#define BK_DEFINE_MISC(tag, policy)							\
+#define __BK_DEFINE_MISC(tag, policy, handle)						\
 extern u64 policy(u64 event, u64 reply);						\
 BK_DEFINE_RUNNER(tag##_run, policy, bk_file_dispatch, struct bk_file_grant)		\
 static int tag##_grant(enum bk_file_action action, u16 *arg)				\
@@ -325,7 +357,7 @@ static ssize_t tag##_write(struct kiocb *iocb, struct iov_iter *iter)			\
 {											\
 	return tag##_io(iocb, iter, true);						\
 }											\
-static long tag##_ioctl(struct file *file, unsigned int cmd, unsigned long arg)		\
+static int tag##_authorize(struct file *file, unsigned int cmd)				\
 {											\
 	int action = bk_file_command(cmd);						\
 	fmode_t mode = 0;								\
@@ -342,7 +374,15 @@ static long tag##_ioctl(struct file *file, unsigned int cmd, unsigned long arg)	
 	if (ret)									\
 		return ret;								\
 	ret = tag##_grant(action, &unused);						\
-	return ret ?: bk_file_user_ioctl(file->private_data, action, (void __user *)arg);	\
+	return ret ?: action;								\
+}											\
+static long tag##_ioctl(struct file *file, unsigned int cmd, unsigned long arg)		\
+{											\
+	int action = tag##_authorize(file, cmd);						\
+											\
+	if (action < 0)									\
+		return action;								\
+	return handle(file->private_data, action, (void __user *)arg);			\
 }											\
 static const struct file_operations tag##_fops = {					\
 	.owner = THIS_MODULE,								\

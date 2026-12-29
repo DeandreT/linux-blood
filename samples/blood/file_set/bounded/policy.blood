@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_set_bounded
+
+// A twelve-bit level, including zero. Only verdict 1 authorizes SET.
+@c_fn("bk_set_bounded", signal_safe: true)
+pub fn bk_set_bounded(value: u32, reserved: u32) -> u32 {
+    if reserved != 0 || value > 4095 { return 0 }
+    1
+}
