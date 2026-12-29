@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Identical translation unit for every package. The build binds one symbol.
+#include <linux/blood/lifecycle.h>
+#include <linux/module.h>
+
+extern u64 BK_LIFE_ENTRY(u64 event, u64 reply);
+BK_DEFINE_RUNNER(life_run, BK_LIFE_ENTRY, bk_life_dispatch, struct bk_life)
+static u8 binding;
+
+/* Synchronous private callers only. Keep rollback separate from the
+ * runner's terminal error notification. Never resume a failed invocation.
+ */
+static int life_retire(struct bk_life *s, u8 phase)
+{
+	s32 ignored;
+	int ret;
+
+	lockdep_assert_held(&s->vector.lock);
+	ret = life_run(s, BK_LIFE_ID, BK_LIFE_ID, phase, &ignored);
+	if (ret) {
+		/* A rejected cleanup cannot leave storage reachable on module exit. */
+		xa_erase(&s->registry, 0);
+		bk_owned_drop(&s->vector);
+#ifdef CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+		s->fallbacks++;
+#endif
+	}
+	xa_destroy(&s->registry);
+	s->vector.closed = true;
+	s->state = BKL_DEAD;
+	s->binding = NULL;
+#ifdef CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+	s->cleanup = ret;
+#endif
+	return ret;
+}
+
+static int life_read_locked(struct bk_life *s, u8 phase, s32 *out)
+{
+	if (s->state != BKL_LIVE)
+		return -ESHUTDOWN;
+	if (s->binding != &binding)
+		return -EXDEV;
+	if (phase < BKL_DEFAULT || phase > BKL_INVALID)
+		return -EINVAL;
+	return life_run(s, BK_LIFE_ID, BK_LIFE_ID, phase, out);
+}
+
+static int life_activate(struct bk_life *s, bool alternate, s32 *out)
+{
+	s32 ignored;
+	u8 phase;
+	int ret;
+
+	guard(mutex)(&s->vector.lock);
+	if (s->state != BKL_NEW)
+		return s->state == BKL_LIVE ? -EBUSY : -ESHUTDOWN;
+	if (!out)
+		return -EINVAL;
+	s->binding = &binding;
+	ret = life_run(s, BK_LIFE_ID, BK_LIFE_ID,
+		       alternate ? BKL_ALTERNATE_INIT : BKL_INIT, &ignored);
+	if (!ret) {
+		s->state = BKL_LIVE;
+		ret = life_read_locked(s, BKL_DEFAULT, out);
+		if (!ret)
+			return 0;
+		s->state = BKL_NEW;
+	}
+	phase = bk_life_registered(s) ? BKL_PUBLISHED :
+		s->vector.data ? BKL_PRIVATE : BKL_EMPTY;
+#ifdef CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+	s->rollback = phase;
+#endif
+	if (life_retire(s, phase))
+		pr_err("%s: author rollback failed\n", KBUILD_MODNAME);
+	return ret;
+}
+
+static int life_stop(struct bk_life *s)
+{
+	guard(mutex)(&s->vector.lock);
+	if (s->state != BKL_LIVE)
+		return -ESHUTDOWN;
+	if (s->binding != &binding)
+		return -EXDEV;
+	return life_retire(s, BKL_EXIT);
+}
+
+#ifdef CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+static int life_read(struct bk_life *s, u8 phase, s32 *out)
+{
+	guard(mutex)(&s->vector.lock);
+	return life_read_locked(s, phase, out);
+}
+
+#define LIFE_API __PASTE(BK_LIFE_ENTRY, _api)
+extern const struct bk_life_api LIFE_API;
+const struct bk_life_api LIFE_API = {
+	.activate = life_activate, .read = life_read, .stop = life_stop,
+};
+#endif
+
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Blood scoped vector lifecycle: " KBUILD_MODNAME);

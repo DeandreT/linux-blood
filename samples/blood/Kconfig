@@ -197,6 +197,26 @@ config SAMPLE_BLOOD_OWNED_KUNIT_TEST
 	  Exercise the Blood byte buffer policy and the native owned scalar
 	  and vector helpers. Test allocation errors using a per-owner switch.
 
+config SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+	bool "Blood Series and Palette vector lifetimes (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on SAMPLE_BLOOD_OWNED_KUNIT_TEST
+	depends on X86_64 && !SMP && !PREEMPT_RT && !MODULES
+	depends on !PCI && !ACPI && !NET && !IOMMU_SUPPORT && !DEBUG_FS
+	depends on !COMPILE_TEST && !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Check two private vector owners, rollback and retirement in a
+	  disposable, isolated, headless software TCG guest only.
+
+config SAMPLE_BLOOD_LIMITS_KUNIT_TEST
+	bool "Blood ordered temperature limits (isolated UP TCG only)"
+	depends on SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
+	default n
+	help
+	  Check a private ordered pair and both endpoint comparisons in
+	  the same isolated guest. No sensor or device is registered.
+
 config BLOOD_SYNC_KUNIT_TEST
 	bool "Blood synchronization and waiter tests"
 	depends on BLOOD_SYNC && SAMPLES && KUNIT=y

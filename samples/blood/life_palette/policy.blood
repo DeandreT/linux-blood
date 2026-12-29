@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_palette
+
+fn start(b: bk.LifeBuild, step: u8, accent: u16) -> u64 {
+    if step == 0u8 { return b.vector(2u16) }
+    if step == 1u8 { return b.push(0u16) }
+    if accent > 255u16 { return bk.fail_errno(34u16) }
+    if step == 2u8 { return b.push(accent) }
+    if step == 3u8 { return b.replace(0u8, 128u16) }
+    if step == 4u8 { return b.publish() }
+    if step == 5u8 { return bk.finish(0i32) }
+    0u64
+}
+
+fn inspect(v: bk.LifeView, step: u8, which: u8, answer: i32) -> u64 {
+    if step == 0u8 {
+        if which == 1u8 { return v.len() }
+        if which == 2u8 { return v.get(1u8) }
+        return v.get(2u8)
+    }
+    if step == 1u8 {
+        if which == 1u8 {
+            if answer != 2i32 { return bk.fail_errno(71u16) }
+            return v.get(0u8)
+        }
+        return bk.finish(answer)
+    }
+    if step == 2u8 { return bk.finish(answer) }
+    0u64
+}
+
+fn stop(c: bk.LifeClose, step: u8, phase: u8) -> u64 {
+    if phase == 5u8 { return bk.finish(0i32) }
+    if phase == 6u8 {
+        if step == 0u8 { return c.release() }
+        return bk.finish(0i32)
+    }
+    if step == 0u8 { return c.unpublish() }
+    if step == 1u8 { return c.clear(1u8) }
+    if step == 2u8 { return c.clear(0u8) }
+    if step == 3u8 { return c.release() }
+    if step == 4u8 { return bk.finish(0i32) }
+    0u64
+}
+
+@c_fn("bk_palette_step_v1", signal_safe: true)
+pub fn bk_palette_step_v1(event: u64, reply: u64) -> u64 {
+    if !bk.life_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let phase = bk.channel(event)
+    let step = bk.pc(event)
+    if phase == 0u8 { return start(bk.life_build(event), step, 240u16) }
+    if phase == 8u8 { return start(bk.life_build(event), step, 256u16) }
+    if phase <= 3u8 { return inspect(bk.life_view(event), step, phase, bk.result(reply)) }
+    if phase <= 7u8 { return stop(bk.life_close(event), step, phase) }
+    0u64
+}

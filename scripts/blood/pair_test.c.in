@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Built-in only. Reuse the same oracle for any ordered-pair module.
+#include <kunit/test.h>
+#include <linux/array_size.h>
+#include <linux/blood/lifecycle.h>
+#include <linux/blood/tcg_guest.h>
+#include <linux/module.h>
+
+extern const struct bk_life_api BK_PAIR_API;
+static const struct bk_life_api * const pair = &BK_PAIR_API;
+
+static void pair_dead(struct kunit *test, struct bk_life *s,
+		      unsigned int releases, int cleanup)
+{
+	u64 sequence = s->vector.sequence;
+	s32 out = -1;
+
+	KUNIT_EXPECT_EQ(test, s->state, BKL_DEAD);
+	KUNIT_EXPECT_TRUE(test, s->vector.closed);
+	KUNIT_EXPECT_NULL(test, s->binding);
+	KUNIT_EXPECT_TRUE(test, xa_empty(&s->registry));
+	KUNIT_EXPECT_NULL(test, s->vector.data);
+	KUNIT_EXPECT_NULL(test, s->vector.current_grant);
+	KUNIT_EXPECT_EQ(test, s->vector.active, 0ULL);
+	KUNIT_EXPECT_EQ(test, s->vector.length, 0);
+	KUNIT_EXPECT_EQ(test, s->vector.capacity, 0);
+	KUNIT_EXPECT_FALSE(test, s->vector.fail_alloc);
+	KUNIT_EXPECT_EQ(test, s->fault, 0);
+	KUNIT_EXPECT_EQ(test, s->vector.releases, releases);
+	KUNIT_EXPECT_EQ(test, pair->stop(s), -ESHUTDOWN);
+	KUNIT_EXPECT_EQ(test, pair->read(s, BKL_DEFAULT, &out), -ESHUTDOWN);
+	KUNIT_EXPECT_EQ(test, pair->activate(s, false, &out), -ESHUTDOWN);
+	KUNIT_EXPECT_EQ(test, out, -1);
+	KUNIT_EXPECT_EQ(test, s->vector.sequence, sequence);
+	KUNIT_EXPECT_EQ(test, s->vector.releases, releases);
+	KUNIT_EXPECT_EQ(test, s->fallbacks, cleanup ? 1U : 0U);
+	KUNIT_EXPECT_EQ(test, s->drops, cleanup ? 0U : releases);
+	KUNIT_EXPECT_EQ(test, s->cleanup, cleanup);
+}
+
+static void pair_lifetime(struct kunit *test)
+{
+	struct bk_life s;
+	u64 sequence;
+	s32 out = -1;
+
+	bk_life_prepare(&s);
+	KUNIT_EXPECT_EQ(test, pair->stop(&s), -ESHUTDOWN);
+	KUNIT_ASSERT_EQ(test, pair->activate(&s, false, &out), 0);
+	KUNIT_EXPECT_EQ(test, out, BK_PAIR_HIGH);
+	KUNIT_EXPECT_EQ(test, s.state, BKL_LIVE);
+	KUNIT_EXPECT_TRUE(test, bk_life_registered(&s));
+	KUNIT_EXPECT_EQ(test, s.vector.length, 2);
+	KUNIT_EXPECT_EQ(test, s.vector.capacity, 2);
+	/* Allocate, append, grow, append; then read length and upper bound. */
+	KUNIT_EXPECT_EQ(test, s.vector.sequence, 6ULL);
+	KUNIT_EXPECT_EQ(test, s.vector.releases, 0U);
+	out = -1;
+	KUNIT_EXPECT_EQ(test, pair->activate(&s, false, &out), -EBUSY);
+	KUNIT_EXPECT_EQ(test, pair->read(&s, BKL_INVALID, &out), -EINVAL);
+	KUNIT_EXPECT_EQ(test, out, -1);
+	KUNIT_EXPECT_EQ(test, pair->read(&s, BKL_OTHER, &out), 0);
+	KUNIT_EXPECT_EQ(test, out, BK_PAIR_LOW);
+	KUNIT_EXPECT_EQ(test, pair->read(&s, BKL_DEFAULT, &out), 0);
+	KUNIT_EXPECT_EQ(test, out, BK_PAIR_HIGH);
+	sequence = s.vector.sequence;
+	KUNIT_EXPECT_EQ(test, pair->stop(&s), 0);
+	/* Two exit reads and one release each consume one owned grant. */
+	KUNIT_EXPECT_EQ(test, s.vector.sequence, sequence + 3);
+	KUNIT_EXPECT_EQ(test, s.rollback, 0);
+	KUNIT_EXPECT_EQ(test, s.publishes, 1U);
+	KUNIT_EXPECT_EQ(test, s.revokes, 1U);
+	pair_dead(test, &s, 1, 0);
+}
+
+static void pair_rejected(struct kunit *test, enum bk_life_op fault,
+			  int error, u8 phase)
+{
+	struct bk_life s;
+	s32 out = -1;
+	int ret;
+
+	bk_life_prepare(&s);
+	s.fault = fault;
+	ret = pair->activate(&s, !fault, &out);
+	KUNIT_EXPECT_EQ(test, ret, error);
+	if (!ret)
+		pair->stop(&s);
+	KUNIT_EXPECT_EQ(test, out, -1);
+	KUNIT_EXPECT_EQ(test, s.rollback, phase);
+	if (!fault)
+		KUNIT_EXPECT_EQ(test, s.vector.sequence, 3ULL); /* allocate, push, release */
+	KUNIT_EXPECT_EQ(test, s.publishes, phase == BKL_PUBLISHED ? 1U : 0U);
+	KUNIT_EXPECT_EQ(test, s.revokes, s.publishes);
+	pair_dead(test, &s, phase == BKL_EMPTY ? 0 : 1, 0);
+}
+
+static void pair_bad_interval(struct kunit *test)
+{
+	pair_rejected(test, 0, -ERANGE, BKL_PRIVATE);
+}
+
+static void pair_allocation(struct kunit *test)
+{
+	pair_rejected(test, BKL_VECTOR, -ENOMEM, BKL_EMPTY);
+	pair_rejected(test, BKL_RESERVE, -ENOMEM, BKL_PRIVATE);
+}
+
+static void pair_publication(struct kunit *test)
+{
+	pair_rejected(test, BKL_PUBLISH, -EIO, BKL_PRIVATE);
+	pair_rejected(test, BKL_GET, -EIO, BKL_PUBLISHED);
+}
+
+static void pair_exit_fault(struct kunit *test)
+{
+	static const enum bk_life_op faults[] = { BKL_GET, BKL_UNPUBLISH, BKL_RELEASE };
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(faults); i++) {
+		struct bk_life s;
+		s32 out;
+
+		bk_life_prepare(&s);
+		KUNIT_ASSERT_EQ(test, pair->activate(&s, false, &out), 0);
+		s.fault = faults[i];
+		KUNIT_EXPECT_EQ(test, pair->stop(&s), -EIO);
+		KUNIT_EXPECT_EQ(test, s.publishes, 1U);
+		KUNIT_EXPECT_EQ(test, s.revokes, faults[i] == BKL_RELEASE ? 1U : 0U);
+		KUNIT_EXPECT_EQ(test, s.rollback, 0);
+		pair_dead(test, &s, 1, -EIO);
+	}
+}
+
+/* Test-only corruption of one initialized element between activation and stop.
+ * No grant, pointer or new operation is exposed to a policy.
+ */
+static bool pair_flip(struct bk_life *s, unsigned int index)
+{
+	struct bk_owned *v = &s->vector;
+
+	guard(mutex)(&v->lock);
+	if (s->state != BKL_LIVE || !bk_life_registered(s) ||
+	    v->closed || v->active || v->current_grant || !v->data ||
+	    v->kind != BK_OWN_VECTOR || v->length != 2 ||
+	    v->capacity != 2 || index >= v->length)
+		return false;
+	((u16 *)v->data)[index] ^= 1;
+	return true;
+}
+
+static void pair_exit_mismatch(struct kunit *test)
+{
+	unsigned int i;
+
+	for (i = 0; i < 2; i++) {
+		struct bk_life s;
+		u64 sequence;
+		s32 out;
+
+		bk_life_prepare(&s);
+		KUNIT_ASSERT_EQ(test, pair->activate(&s, false, &out), 0);
+		sequence = s.vector.sequence;
+		KUNIT_EXPECT_TRUE(test, pair_flip(&s, i));
+		KUNIT_EXPECT_EQ(test, pair->stop(&s), -EPROTO);
+		/* Stop at the first differing read, before author revocation. */
+		KUNIT_EXPECT_EQ(test, s.vector.sequence, sequence + i + 1);
+		KUNIT_EXPECT_EQ(test, s.publishes, 1U);
+		KUNIT_EXPECT_EQ(test, s.revokes, 0U);
+		KUNIT_EXPECT_EQ(test, s.rollback, 0);
+		pair_dead(test, &s, 1, -EPROTO);
+	}
+}
+
+static struct kunit_case pair_cases[] = {
+	KUNIT_CASE(pair_lifetime),
+	KUNIT_CASE(pair_bad_interval),
+	KUNIT_CASE(pair_allocation),
+	KUNIT_CASE(pair_publication),
+	KUNIT_CASE(pair_exit_fault),
+	KUNIT_CASE(pair_exit_mismatch),
+	{}
+};
+
+static int pair_guest(struct kunit *test)
+{
+	return bk_tcg_guest() ? 0 : -EOPNOTSUPP;
+}
+
+static struct kunit_suite pair_suite = {
+	.init = pair_guest,
+	.name = KBUILD_MODNAME,
+	.test_cases = pair_cases,
+};
+kunit_test_suite(pair_suite);

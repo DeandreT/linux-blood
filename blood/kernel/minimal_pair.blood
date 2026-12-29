@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Store an inclusive interval. Validate the second endpoint before growth.
+fn pair_build(b: LifeBuild, step: u8, low: u16, high: u16) -> u64 {
+    if step == 0u8 { return b.vector(1u16) }
+    if step == 1u8 { return b.push(low) }
+    if high < low { return fail_errno(34u16) }
+    if step == 2u8 { return b.reserve(2u16) }
+    if step == 3u8 { return b.push(high) }
+    if step == 4u8 { return b.publish() }
+    if step == 5u8 { return finish(0i32) }
+    0u64
+}
+
+fn pair_view(v: LifeView, step: u8, phase: u8, answer: i32) -> u64 {
+    if phase == 3u8 { return fail_errno(22u16) }
+    if step == 0u8 { return v.len() }
+    if step == 1u8 {
+        if answer != 2i32 { return fail_errno(71u16) }
+        if phase == 1u8 { return v.get(1u8) }
+        return v.get(0u8)
+    }
+    if step == 2u8 { return finish(answer) }
+    0u64
+}
+
+// Normal exit checks both persisted values. Rollback must never inspect.
+fn pair_exit(c: LifeClose, step: u8, answer: i32, low: u16, high: u16) -> u64 {
+    if step == 0u8 { return c.inspect(0u8) }
+    if step == 1u8 {
+        if answer != low.to_i32() { return fail_errno(71u16) }
+        return c.inspect(1u8)
+    }
+    if step == 2u8 {
+        if answer != high.to_i32() { return fail_errno(71u16) }
+        return c.unpublish()
+    }
+    if step == 3u8 { return c.release() }
+    if step == 4u8 { return finish(0i32) }
+    0u64
+}
+
+pub fn minimal_pair(event: u64, reply: u64, low: u16, high: u16) -> u64 {
+    if !life_event(event, reply) { return 0u64 }
+    if failed(reply) { return propagate(reply) }
+    let phase = channel(event)
+    let step = pc(event)
+    if phase == 0u8 || phase == 8u8 {
+        return pair_build(life_build(event), step, low, high)
+    }
+    if phase <= 3u8 { return pair_view(life_view(event), step, phase, result(reply)) }
+    if phase == 4u8 { return pair_exit(life_close(event), step, result(reply), low, high) }
+    if phase <= 7u8 {
+        let c = life_close(event)
+        if phase == 5u8 { return finish(0i32) }
+        if phase == 6u8 {
+            if step == 0u8 { return c.release() }
+            if step == 1u8 { return finish(0i32) }
+            return 0u64
+        }
+        if step == 0u8 { return c.unpublish() }
+        if step == 1u8 { return c.release() }
+        if step == 2u8 { return finish(0i32) }
+        0u64
+    } else { 0u64 }
+}

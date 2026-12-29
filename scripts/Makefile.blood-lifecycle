@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Trusted leaf Makefiles supply literal identifiers. No descriptor interpolation.
+ifeq ($(life-mode),y)
+blood-object := policy.o
+blood-kernel-api := y
+include $(srctree)/scripts/Makefile.blood
+
+targets += boundary.c
+CFLAGS_boundary.o += -DBK_LIFE_ENTRY=$(blood-symbol)
+$(obj)/boundary.c: $(srctree)/scripts/blood/lifecycle.c.in $(srctree)/scripts/Makefile.blood-lifecycle FORCE
+	$(call if_changed,copy)
+$(obj)/boundary.o: $(obj)/boundary.c
+$(obj)/policy.o: $(srctree)/scripts/Makefile.blood-lifecycle
+endif

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_limits
+
+// Accept the room temperature band in degrees Celsius. The fixture also
+// supplies a reversed configuration to exercise fallible initialization.
+@c_fn("blood_limits_step_v1", signal_safe: true)
+pub fn blood_limits_step_v1(event: u64, reply: u64) -> u64 {
+    let reversed = bk.channel(event) == 8u8
+    let low = if reversed { 26u16 } else { 18u16 }
+    let high = if reversed { 18u16 } else { 26u16 }
+    bk.minimal_pair(event, reply, low, high)
+}

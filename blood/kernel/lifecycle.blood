@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Local descriptions of one step. No pointer, owner ID or grant crosses the ABI.
+pub struct LifeBuild { priv next: u8 }
+pub struct LifeView { priv next: u8 }
+pub struct LifeClose { priv next: u8 }
+
+pub fn life_event(event: u64, reply: u64) -> bool {
+    if version(event) != 1u8 || bus(event) != 0xa8u8 || entry(event) != 0xa8u8 ||
+        flags(event) != 0u8 || saved(event) != 0u16 || pc(event) > 7u8 { return false }
+    if pc(event) == 0u8 { return reply == 0u64 }
+    previous_role(reply) == 40u8 && previous_op(reply) >= 0xf0u8 &&
+        previous_op(reply) <= 0xf8u8 && (reply >> 32u64).to_u16() == 0u16
+}
+
+@overflow(wrap)
+pub fn life_build(event: u64) -> LifeBuild {
+    LifeBuild { next: pc(event) + 1u8 }
+}
+@overflow(wrap)
+pub fn life_view(event: u64) -> LifeView {
+    LifeView { next: pc(event) + 1u8 }
+}
+@overflow(wrap)
+pub fn life_close(event: u64) -> LifeClose {
+    LifeClose { next: pc(event) + 1u8 }
+}
+
+pub fn LifeBuild.vector(b: LifeBuild, capacity: u16) -> u64 {
+    request(0xf0u8, 40u8, b.next, 0u16, capacity.to_u32())
+}
+pub fn LifeBuild.reserve(b: LifeBuild, capacity: u16) -> u64 {
+    request(0xf1u8, 40u8, b.next, 0u16, capacity.to_u32())
+}
+pub fn LifeBuild.push(b: LifeBuild, value: u16) -> u64 {
+    request(0xf2u8, 40u8, b.next, 0u16, value.to_u32())
+}
+pub fn LifeBuild.replace(b: LifeBuild, index: u8, value: u16) -> u64 {
+    request(0xf3u8, 40u8, b.next, 0u16, (index.to_u32() << 16u32) | value.to_u32())
+}
+pub fn LifeBuild.publish(b: LifeBuild) -> u64 {
+    request(0xf4u8, 40u8, b.next, 0u16, 0u32)
+}
+pub fn LifeView.get(v: LifeView, index: u8) -> u64 {
+    request(0xf5u8, 40u8, v.next, 0u16, index.to_u32())
+}
+pub fn LifeView.len(v: LifeView) -> u64 {
+    request(0xf6u8, 40u8, v.next, 0u16, 0u32)
+}
+pub fn LifeClose.unpublish(c: LifeClose) -> u64 {
+    request(0xf7u8, 40u8, c.next, 0u16, 0u32)
+}
+pub fn LifeClose.inspect(c: LifeClose, index: u8) -> u64 {
+    request(0xf5u8, 40u8, c.next, 0u16, index.to_u32())
+}
+pub fn LifeClose.release(c: LifeClose) -> u64 {
+    request(0xf8u8, 40u8, c.next, 0u16, 0u32)
+}
+// A cleanup policy may scrub a live element after revocation.
+pub fn LifeClose.clear(c: LifeClose, index: u8) -> u64 {
+    request(0xf3u8, 40u8, c.next, 0u16, index.to_u32() << 16u32)
+}

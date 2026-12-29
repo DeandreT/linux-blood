@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Literal trusted Kbuild identifiers only. Oracle constants never enter policy.o.
+ifeq ($(life-mode),y)
+obj-$(life-mode) += $(blood-module).o
+$(blood-module)-y := boundary.o policy.o
+blood-symbol := $(blood-module)_step_v1
+blood-entry := $(blood-module).$(blood-symbol)
+include $(srctree)/scripts/Makefile.blood-lifecycle
+
+$(obj)/policy.o: $(srctree)/scripts/Makefile.blood-pair
+ifneq ($(CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST),y)
+$(error Blood pair built-in requires the lifecycle test boundary)
+endif
+$(blood-module)-y += oracle.o
+targets += oracle.c
+CFLAGS_oracle.o += -DBK_PAIR_API=$(blood-symbol)_api \
+		   -DBK_PAIR_LOW=$(pair-low) -DBK_PAIR_HIGH=$(pair-high)
+$(obj)/oracle.c: $(srctree)/scripts/blood/pair_test.c.in $(srctree)/scripts/Makefile.blood-pair FORCE
+	$(call if_changed,copy)
+$(obj)/oracle.o: $(obj)/oracle.c
+endif
