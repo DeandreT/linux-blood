@@ -170,6 +170,9 @@ static int operation(struct bka_fixture *f, bool indexed, u8 op, u32 arg)
 static bool valid_expectation(u8 op, int expected)
 {
 	switch (op) {
+	case BKA_APPEND:
+	case BKA_INSERT:
+		return !expected || expected == -ENOSPC;
 	case BKA_GROW_FAULT:
 	case BKA_REPLACE_FAULT:
 		return expected == -ENOMEM;

@@ -1,5 +1,5 @@
 {
   "version": 1, "suite": "bkt_bytes", "case": "test_preserve_prefix",
   "owner": "bytes",
-  "steps": ["step_open", "step_append", "step_grow", "step_prefix", "step_extent", "step_drop"]
+  "steps": ["step_open", "step_append", "step_grow", "step_append_full", "step_prefix", "step_extent", "step_drop"]
 }

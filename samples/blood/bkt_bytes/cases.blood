@@ -13,6 +13,10 @@ pub fn step_grow(resume: u8) -> u64 {
     expect_growth_error(resume, -12i32)
 }
 
+pub fn step_append_full(resume: u8) -> u64 {
+    expect_append_full(resume, 0x5au8)
+}
+
 pub fn step_prefix(resume: u8) -> u64 {
     expect_first(resume, 0xa5u8)
 }

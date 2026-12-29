@@ -13,6 +13,10 @@ pub fn step_replace(resume: u8) -> u64 {
     expect_replace_error(resume, 9u8, 81u8, -12i32)
 }
 
+pub fn step_insert_full(resume: u8) -> u64 {
+    expect_insert_full(resume, 10u8, 81u8)
+}
+
 pub fn step_original(resume: u8) -> u64 {
     expect_lookup(resume, 9u8, 37i32)
 }

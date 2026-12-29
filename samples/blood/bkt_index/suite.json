@@ -1,5 +1,5 @@
 {
   "version": 1, "suite": "bkt_index", "case": "test_preserve_key",
   "owner": "index",
-  "steps": ["step_open", "step_publish", "step_replace", "step_original", "step_missing", "step_drop"]
+  "steps": ["step_open", "step_publish", "step_replace", "step_insert_full", "step_original", "step_missing", "step_drop"]
 }
