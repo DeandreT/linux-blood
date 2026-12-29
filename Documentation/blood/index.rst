@@ -29,6 +29,10 @@ Registered driver
    adjacent ``policy.blood``.  ``scripts/Makefile.blood-driver``
    generates the binding and scalar entry.  See :ref:`blood-registered`.
 
+Records and readers
+   See :doc:`records` to keep samples across calls or make a decision
+   while C protects a published value.
+
 Scoped direct calls
    For the built-in snapshot and proposal example, read
    ``scripts/blood/calls/scoped/consumers/alarm.blood`` alongside
@@ -48,3 +52,4 @@ Further reading
 
    building
    bindings
+   records
