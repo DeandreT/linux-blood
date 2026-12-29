@@ -38,7 +38,7 @@ struct bk_block {
 	struct bk_block_stats stats;
 	int id;
 	unsigned int sectors, nr;
-	bool closing;
+	bool admission_stopped, closing;
 	u8 *ram;
 };
 
@@ -350,6 +350,15 @@ static void bk_drop_slots(struct bk_block *b)
 	}
 }
 
+bool bk_block_stop_admission(struct bk_block *b)
+{
+	guard(mutex)(&b->gate);
+	if (b->admission_stopped || READ_ONCE(b->closing))
+		return false;
+	b->admission_stopped = true;
+	return true;
+}
+
 int bk_block_submit(struct bk_block *b, const struct bk_block_io *io, unsigned int nr)
 {
 	struct blk_plug plug;
@@ -359,7 +368,7 @@ int bk_block_submit(struct bk_block *b, const struct bk_block_io *io, unsigned i
 	if (!io || !nr || nr > BK_BLOCK_BATCH || current->plug || current->bio_list)
 		return -EINVAL;
 	guard(mutex)(&b->gate);
-	if (READ_ONCE(b->closing))
+	if (b->admission_stopped || READ_ONCE(b->closing))
 		return -ENODEV;
 	if (b->nr)
 		return -EBUSY;

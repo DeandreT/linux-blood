@@ -46,6 +46,8 @@ struct bk_block_setup {
 
 /* The caller owns a fixed-size batch until reap or close. */
 int bk_block_submit(struct bk_block *b, const struct bk_block_io *io, unsigned int nr);
+/* Sleepable. True on the first stop; the admitted batch can still poll and reap. */
+bool bk_block_stop_admission(struct bk_block *b);
 int bk_block_poll(struct bk_block *b);
 int bk_block_reap(struct bk_block *b, struct bk_block_result *out, unsigned int nr);
 void bk_block_close(struct bk_block *b);

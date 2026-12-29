@@ -419,6 +419,19 @@ config SAMPLE_BLOOD_BLOCK_KUNIT_TEST
 	  Exercise two built-in scalar policies on separate synthetic disks.
 	  Never attach host storage or mount a fixture disk.
 
+config SAMPLE_BLOOD_BLOCK_ADMISSION_KUNIT_TEST
+	bool "Blood hidden RAM disk admission stop and successful drain"
+	depends on SAMPLE_BLOOD_BLOCK_KUNIT_TEST && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY && !NET
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Stop new submissions from a worker while a private read awaits poll.
+	  Only for isolated offline software TCG guests. If unsure, say N.
+
 config SAMPLE_BLOOD_NETWORK_KUNIT_TEST
 	bool "Blood isolated notification and virtual PHY tests"
 	depends on SAMPLES && BLOOD_TCG_FIXTURES && KUNIT=y && !MODULES

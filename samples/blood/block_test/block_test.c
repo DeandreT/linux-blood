@@ -2,7 +2,10 @@
 #include <kunit/test.h>
 #include <linux/blood/block.h>
 #include <linux/blood/tcg_guest.h>
+#include <linux/completion.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
+#include <linux/workqueue.h>
 
 extern u64 bk_scratch_v1(u64 event, u64 reply);
 extern u64 bk_sealed_v1(u64 event, u64 reply);
@@ -272,6 +275,100 @@ static void bk_block_mixed_drain_test(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, bk_block_submit(b, io, 2), -ENODEV);
 }
 
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_ADMISSION_KUNIT_TEST
+struct admission_peer {
+	struct work_struct work;
+	struct completion done;
+	struct bk_block *disk;
+	bool stopped;
+};
+
+static void stop_admission_work(struct work_struct *work)
+{
+	struct admission_peer *peer = container_of(work, struct admission_peer, work);
+
+	peer->stopped = bk_block_stop_admission(peer->disk);
+	complete(&peer->done);
+}
+
+static void bk_block_admission_test(struct kunit *test)
+{
+	struct bk_block *b = new_disk(test, &scratch_ops);
+	struct bk_block_io io = { .sector = 2, .count = 1, .write = true, .pattern = 0xa5 };
+	struct admission_peer peer = { .disk = b };
+	struct bk_block_stats base, s;
+	struct bk_block_result result;
+	bool finished;
+	int i;
+
+	/* Seed RAM, then measure the read separately from this write. */
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, &io, 1), 0);
+	KUNIT_ASSERT_EQ(test, bk_block_poll(b), 1);
+	KUNIT_ASSERT_EQ(test, bk_block_reap(b, &result, 1), 0);
+	KUNIT_ASSERT_EQ(test, result.status, BLK_STS_OK);
+	KUNIT_ASSERT_EQ(test, result.ends, 1U);
+	bk_block_stats(b, &base);
+	KUNIT_ASSERT_EQ(test, base.completed, 1U);
+	KUNIT_ASSERT_EQ(test, base.ends, 1U);
+	KUNIT_ASSERT_EQ(test, base.aborted, 0U);
+
+	io.write = false;
+	io.pattern = 0;
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, &io, 1), 0);
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, &io, 1), -EBUSY);
+	KUNIT_ASSERT_EQ(test, bk_block_reap(b, &result, 1), -EAGAIN);
+	bk_block_stats(b, &s);
+	KUNIT_ASSERT_EQ(test, s.queues, base.queues + 1);
+	KUNIT_ASSERT_EQ(test, s.starts, base.starts + 1);
+	KUNIT_ASSERT_EQ(test, s.last_commits + s.fallback_commits,
+			base.last_commits + base.fallback_commits + 1);
+	KUNIT_ASSERT_EQ(test, s.ends, base.ends);
+	KUNIT_ASSERT_EQ(test, s.completed, base.completed);
+
+	/* No gate held. Even on timeout, join before assertions or teardown. */
+	init_completion(&peer.done);
+	INIT_WORK_ONSTACK(&peer.work, stop_admission_work);
+	finished = schedule_work(&peer.work) && wait_for_completion_timeout(&peer.done, 5 * HZ);
+	flush_work(&peer.work);
+	destroy_work_on_stack(&peer.work);
+	KUNIT_ASSERT_TRUE(test, finished);
+	KUNIT_ASSERT_TRUE(test, peer.stopped);
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, &io, 1), -ENODEV);
+	KUNIT_EXPECT_FALSE(test, bk_block_stop_admission(b));
+	KUNIT_ASSERT_TRUE(test, bk_block_hidden(b));
+	KUNIT_ASSERT_EQ(test, bk_block_reap(b, &result, 1), -EAGAIN);
+	bk_block_stats(b, &s);
+	KUNIT_ASSERT_EQ(test, s.polls, base.polls);
+	KUNIT_ASSERT_EQ(test, s.completed, base.completed);
+	KUNIT_ASSERT_EQ(test, s.ends, base.ends);
+	KUNIT_ASSERT_EQ(test, s.removed, 0U);
+
+	result = (struct bk_block_result) { .status = BLK_STS_IOERR };
+	KUNIT_ASSERT_EQ(test, bk_block_poll(b), 1);
+	KUNIT_ASSERT_EQ(test, bk_block_reap(b, &result, 1), 0);
+	KUNIT_EXPECT_EQ(test, result.status, BLK_STS_OK);
+	KUNIT_EXPECT_EQ(test, result.first, 0xa5);
+	KUNIT_EXPECT_EQ(test, result.last, 0xa5);
+	KUNIT_EXPECT_EQ(test, result.ends, 1U);
+	KUNIT_ASSERT_EQ(test, bk_block_submit(b, &io, 1), -ENODEV);
+	KUNIT_EXPECT_TRUE(test, bk_block_hidden(b));
+
+	for (i = 0; i < 2; i++) {
+		bk_block_close(b);
+		bk_block_stats(b, &s);
+		KUNIT_EXPECT_EQ(test, s.queues, base.queues + 1);
+		KUNIT_EXPECT_EQ(test, s.starts, base.starts + 1);
+		KUNIT_EXPECT_EQ(test, s.rejected, base.rejected);
+		KUNIT_EXPECT_EQ(test, s.polls, base.polls + 1);
+		KUNIT_EXPECT_EQ(test, s.completed, base.completed + 1);
+		KUNIT_EXPECT_EQ(test, s.ends, base.ends + 1);
+		KUNIT_EXPECT_EQ(test, s.aborted, 0U);
+		KUNIT_EXPECT_EQ(test, s.drain_nr, 0U);
+		KUNIT_EXPECT_EQ(test, s.removed, 1U);
+	}
+}
+#endif
+
 static int bk_block_guest(struct kunit *test)
 {
 	if (bk_tcg_guest())
@@ -289,6 +386,9 @@ static struct kunit_case bk_block_cases[] = {
 	KUNIT_CASE(bk_block_denied_test),
 	KUNIT_CASE(bk_block_drain_test),
 	KUNIT_CASE(bk_block_mixed_drain_test),
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_ADMISSION_KUNIT_TEST
+	KUNIT_CASE(bk_block_admission_test),
+#endif
 	{}
 };
 
