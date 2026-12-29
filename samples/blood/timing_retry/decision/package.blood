@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_tick_decision"
+    toolchain: "0.0.23"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["bk_tick_decision"] }
+}

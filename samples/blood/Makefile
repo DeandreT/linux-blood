@@ -79,3 +79,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_SPANPOOL_KUNIT_TEST) += spanpool/ spanpool_test/
 obj-$(CONFIG_SAMPLE_BLOOD_STATIC_BRANCH_KUNIT_TEST) += static_branch/
 obj-$(CONFIG_SAMPLE_BLOOD_CHECKED_PROJECTION_KUNIT_TEST) += packing_slip/
 obj-$(CONFIG_SAMPLE_BLOOD_FILE_SET_KUNIT_TEST) += files/record/ files/window/ file_set/
+obj-$(CONFIG_SAMPLE_BLOOD_TIMING_RETRY_KUNIT_TEST) += timing_retry/

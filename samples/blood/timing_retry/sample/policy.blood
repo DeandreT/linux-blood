@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_tick_sample
+
+// A successful delayed check certifies that both short intervals round
+// to one tick. No resource or application data changes during sampling.
+@c_fn("bk_tick_sample_v1", signal_safe: true)
+pub fn bk_tick_sample_v1(event: u64, reply: u64) -> u64 {
+    if !bk.timing_event(event) { return 0u64 }
+    let ch = bk.channel(event)
+    let pc = bk.pc(event)
+    let later = ch == 0x81u8
+    if !later && ch != 1u8 && ch != 2u8 { return 0u64 }
+    if pc == 0u8 {
+        if reply != 0u64 { return 0u64 }
+        if later { return bk.time_jiffies_us(1u32, 1u8) }
+        if ch == 1u8 { return bk.timer_after_us(2000u32, 1u8) }
+        return bk.timer_after_us(20000u32, 1u8)
+    }
+    if bk.previous_role(reply) != 21u8 || (reply >> 32u64).to_u16() != 0u16 {
+        return 0u64
+    }
+    let op = bk.previous_op(reply)
+    if later {
+        if pc == 1u8 || pc == 2u8 {
+            if op != 0xf2u8 { return 0u64 }
+            if bk.failed(reply) { return bk.propagate(reply) }
+            if bk.result(reply) != 1i32 { return bk.fail_errno(34u16) }
+            if pc == 1u8 { return bk.time_jiffies_us(500u32, 2u8) }
+            return bk.timing_cancel_async(3u8)
+        }
+        if pc == 3u8 && op == 0xfcu8 { return bk.timing_result(reply) }
+        return 0u64
+    }
+    if pc == 1u8 && op == 0xf5u8 {
+        if bk.failed(reply) { return bk.propagate(reply) }
+        if bk.result(reply) != 0i32 { return 0u64 }
+        return bk.timing_queue_after_us(1000u32, 2u8)
+    }
+    if pc == 2u8 && op == 0xf9u8 { return bk.timing_result(reply) }
+    0u64
+}
