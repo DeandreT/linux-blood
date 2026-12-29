@@ -678,4 +678,20 @@ config SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST
 	  Replace a private route while an SRCU reader retains the old value.
 	  Only for isolated offline single-CPU software TCG guests.
 
+config SAMPLE_BLOOD_IRQ_HANDOFF_KUNIT_TEST
+	bool "Blood simulated IRQ to work handoff tests"
+	depends on BLOOD=y && SAMPLES && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && X86_LOCAL_APIC && HYPERVISOR_GUEST && !PREEMPT_RT
+	depends on PREEMPT_COUNT && !SMP && !MODULES && !PCI && !ACPI && !NET
+	depends on !BLOOD_GUEST_IRQ && !BLOOD_GUEST_DMA && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !IOMMU_SUPPORT
+	depends on !DEBUG_FS && !SYSFS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	select IRQ_SIM
+	default n
+	help
+	  Test two scalar policies on private simulated interrupts in an
+	  isolated software TCG guest. Never enable on a host. No device
+	  access or external interface. If unsure, say N.
+
 endif # BLOOD

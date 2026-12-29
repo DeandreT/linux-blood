@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// A six-bit sample and a native-selected work bit. No saved continuation data.
+pub fn handoff_event(event: u64) -> bool {
+    (event & 0xffffff8000ffffffu64) == 0x01b0b00000000000u64
+}
+
+pub fn handoff_worker(event: u64) -> bool {
+    // Valid events share a fixed prefix and use channels 64..127 for work.
+    if handoff_event(event) { return event >= 0x01b0b04000000000u64 }
+    (channel(event) & 64u8) != 0u8
+}
+
+pub fn handoff_capture(sample: u8) -> u64 {
+    if sample > 63u8 { return 0u64 }
+    request(0xf0u8, 48u8, 1u8, 0u16, sample.to_u32())
+}
+
+pub fn handoff_settle(milliseconds: u8) -> u64 {
+    if milliseconds == 0u8 || milliseconds > 2u8 { return 0u64 }
+    request(0xf1u8, 48u8, 1u8, 0u16, milliseconds.to_u32())
+}
+
+pub fn handoff_finish(event: u64, reply: u64) -> u64 {
+    if pc(event) != 1u8 || previous_role(reply) != 48u8 { return 0u64 }
+    if handoff_worker(event) {
+        if previous_op(reply) != 0xf1u8 { return 0u64 }
+        return finish(result(reply))
+    }
+    if previous_op(reply) != 0xf0u8 || result(reply) != 0i32 { return 0u64 }
+    finish(0i32)
+}

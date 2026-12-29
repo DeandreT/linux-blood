@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace irq_lanes
+
+priv fn hard(sample: u8) -> u64 {
+    bk.handoff_capture(sample & 7u8)
+}
+
+priv fn deferred() -> u64 {
+    bk.handoff_settle(1u8)
+}
+
+@c_fn("bk_irq_lanes_v1", signal_safe: true)
+pub fn bk_irq_lanes_v1(event: u64, reply: u64) -> u64 {
+    if !bk.handoff_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if bk.handoff_worker(event) { return deferred() }
+        return hard(bk.channel(event))
+    }
+    bk.handoff_finish(event, reply)
+}

@@ -88,3 +88,5 @@ endif
 obj-$(CONFIG_SAMPLE_BLOOD_POLL_KUNIT_TEST) += poll_mailbox/
 obj-$(CONFIG_SAMPLE_BLOOD_DEFERRED_KUNIT_TEST) += deferred_stock/
 obj-$(CONFIG_SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST) += view_route/ srcu_replace/
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_SAMPLE_BLOOD_IRQ_HANDOFF_KUNIT_TEST) += irq_lanes/ irq_bucket/ irq_handoff/
