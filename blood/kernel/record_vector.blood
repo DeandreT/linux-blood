@@ -87,3 +87,53 @@ pub fn record_value(reply: u64) -> i32 {
         previous_op(reply) != 0xffu8) || failed(reply) { return -1i32 }
     reply.to_u16().to_i32()
 }
+
+// A separate conversation over a native-selected slot. No reference crosses it.
+pub struct RecordExchange { priv event: u64, priv reply: u64 }
+
+pub fn record_exchange(event: u64, reply: u64) -> RecordExchange {
+    RecordExchange { event: event, reply: reply }
+}
+
+pub fn RecordExchange.start(x: RecordExchange) -> bool { pc(x.event) == 0u8 }
+pub fn RecordExchange.offered(x: RecordExchange) -> bool { pc(x.event) == 1u8 }
+pub fn RecordExchange.staged(x: RecordExchange) -> bool { pc(x.event) == 2u8 }
+pub fn RecordExchange.valid(x: RecordExchange) -> bool {
+    if version(x.event) != 1u8 || entry(x.event) != 0xceu8 || bus(x.event) != 0xceu8 ||
+        channel(x.event) >= 16u8 || flags(x.event) != 0u8 { return false }
+    if x.start() { return x.reply == 0u64 && saved(x.event) == 0u16 }
+    if previous_role(x.reply) != 78u8 || (x.reply >> 32u64).to_u16() != 0u16 { return false }
+    if result(x.reply) < -4095i32 || result(x.reply) > 16777215i32 { return false }
+    if x.offered() { return previous_op(x.reply) == 0xe0u8 && saved(x.event) == 0u16 }
+    if x.staged() { return previous_op(x.reply) == 0xe1u8 && saved(x.event) <= 255u16 }
+    pc(x.event) == 3u8 && previous_op(x.reply) == 0xe2u8
+}
+
+// Offer at steps 1 and 3, incumbent at step 2. Use after valid and non-error.
+pub fn RecordExchange.item(x: RecordExchange) -> RecordValue {
+    RecordValue { tag: (x.reply >> 16u64).to_u8(), value: x.reply.to_u16() }
+}
+pub fn RecordExchange.inspect(x: RecordExchange) -> u64 {
+    if !x.start() { return 0u64 }
+    request(0xe0u8, 78u8, 1u8, 0u16, 0u32)
+}
+pub fn RecordExchange.exchange(x: RecordExchange) -> u64 {
+    if !x.offered() { return 0u64 }
+    let incoming = x.item()
+    request(0xe1u8, 78u8, 2u8, incoming.tag.to_u16(), channel(x.event).to_u32())
+}
+pub fn RecordExchange.offer_tag(x: RecordExchange) -> u8 { saved(x.event).to_u8() }
+pub fn RecordExchange.recheck(x: RecordExchange) -> u64 {
+    if !x.staged() { return 0u64 }
+    let incumbent = x.item()
+    request(0xe2u8, 78u8, 3u8, incumbent.value, 0u32)
+}
+pub fn RecordExchange.prior_value(x: RecordExchange) -> u16 { saved(x.event) }
+pub fn RecordExchange.commit(x: RecordExchange) -> u64 {
+    if x.staged() {
+        let incumbent = x.item()
+        return finish(incumbent.value.to_i32())
+    }
+    if pc(x.event) == 3u8 { return finish(x.prior_value().to_i32()) }
+    0u64
+}

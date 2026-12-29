@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rv_correction
+
+// Correct a sample only within its own series and only when the value changed.
+@c_fn("bk_rv_correction_v1", signal_safe: true)
+pub fn bk_rv_correction_v1(event: u64, reply: u64) -> u64 {
+    let x = bk.record_exchange(event, reply)
+    if !x.valid() { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if x.start() { return x.inspect() }
+    if x.offered() { return x.exchange() }
+    let sample = x.item()
+    if x.staged() {
+        if x.offer_tag() != sample.tag { return bk.fail_errno(22u16) }
+        return x.recheck()
+    }
+    if sample.value == x.prior_value() { return bk.fail_errno(11u16) }
+    x.commit()
+}
