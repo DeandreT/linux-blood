@@ -22,6 +22,7 @@ obj-$(CONFIG_BLOOD_REG_KUNIT_TEST) += reg_kunit/
 obj-$(CONFIG_SAMPLE_BLOOD_PLATFORM_CLIENT) += platform_client/
 obj-$(CONFIG_SAMPLE_BLOOD_OWNED) += owned/
 obj-$(CONFIG_SAMPLE_BLOOD_OWNED_KUNIT_TEST) += owned_bytes/
+obj-$(CONFIG_SAMPLE_BLOOD_AUTHOR_ASSERT) += author_assert/ bkt_bytes/ bkt_index/
 obj-$(CONFIG_SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST) += life_series/ life_palette/ life_test/
 obj-$(CONFIG_SAMPLE_BLOOD_LIMITS_KUNIT_TEST) += limits/
 obj-$(CONFIG_BLOOD_SYNC_KUNIT_TEST) += sync_kunit/

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bkt_bytes
+
+pub fn step_open(resume: u8) -> u64 {
+    expect_open(resume)
+}
+
+pub fn step_append(resume: u8) -> u64 {
+    expect_append(resume, 0xa5u8)
+}
+
+pub fn step_grow(resume: u8) -> u64 {
+    expect_growth_error(resume, -12i32)
+}
+
+pub fn step_prefix(resume: u8) -> u64 {
+    expect_first(resume, 0xa5u8)
+}
+
+pub fn step_extent(resume: u8) -> u64 {
+    expect_capacity(resume, 1u8)
+}
+
+pub fn step_drop(resume: u8) -> u64 {
+    expect_cleanup(resume, 1u8)
+}

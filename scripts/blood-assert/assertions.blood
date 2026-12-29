@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Appended inside the generated suite namespace.
+pub fn expect_open(resume: u8) -> u64 {
+    bk.request(0xf0u8, 49u8, resume, 0u16, 0u32)
+}
+
+pub fn expect_append(resume: u8, value: u8) -> u64 {
+    bk.request(0xf1u8, 49u8, resume, 0u16, value.to_u32())
+}
+
+pub fn expect_growth_error(resume: u8, error: i32) -> u64 {
+    if error != -12i32 { return 0u64 }
+    bk.request(0xf2u8, 49u8, resume, error.to_u16(), 0u32)
+}
+
+pub fn expect_first(resume: u8, value: u8) -> u64 {
+    bk.request(0xf3u8, 49u8, resume, value.to_u16(), 0u32)
+}
+
+pub fn expect_capacity(resume: u8, size: u8) -> u64 {
+    bk.request(0xf4u8, 49u8, resume, size.to_u16(), 0u32)
+}
+
+pub fn expect_insert(resume: u8, key: u8, value: u8) -> u64 {
+    bk.request(0xf5u8, 49u8, resume, 0u16, (key.to_u32() << 8u32) | value.to_u32())
+}
+
+pub fn expect_replace_error(resume: u8, key: u8, value: u8, error: i32) -> u64 {
+    if error != -12i32 { return 0u64 }
+    bk.request(0xf6u8, 49u8, resume, error.to_u16(), (key.to_u32() << 8u32) | value.to_u32())
+}
+
+pub fn expect_lookup(resume: u8, key: u8, expected: i32) -> u64 {
+    if expected != -2i32 && (expected < 0i32 || expected > 255i32) { return 0u64 }
+    bk.request(0xf7u8, 49u8, resume, expected.to_u16(), key.to_u32() << 8u32)
+}
+
+pub fn expect_cleanup(resume: u8, drops: u8) -> u64 {
+    if drops != 1u8 { return 0u64 }
+    bk.request(0xf8u8, 49u8, resume, drops.to_u16(), 0u32)
+}

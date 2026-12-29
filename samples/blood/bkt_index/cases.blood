@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bkt_index
+
+pub fn step_open(resume: u8) -> u64 {
+    expect_open(resume)
+}
+
+pub fn step_publish(resume: u8) -> u64 {
+    expect_insert(resume, 9u8, 37u8)
+}
+
+pub fn step_replace(resume: u8) -> u64 {
+    expect_replace_error(resume, 9u8, 81u8, -12i32)
+}
+
+pub fn step_original(resume: u8) -> u64 {
+    expect_lookup(resume, 9u8, 37i32)
+}
+
+pub fn step_missing(resume: u8) -> u64 {
+    expect_lookup(resume, 10u8, -2i32)
+}
+
+pub fn step_drop(resume: u8) -> u64 {
+    expect_cleanup(resume, 1u8)
+}

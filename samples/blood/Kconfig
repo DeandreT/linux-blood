@@ -197,6 +197,19 @@ config SAMPLE_BLOOD_OWNED_KUNIT_TEST
 	  Exercise the Blood byte buffer policy and the native owned scalar
 	  and vector helpers. Test allocation errors using a per-owner switch.
 
+config SAMPLE_BLOOD_AUTHOR_ASSERT
+	bool "Blood byte and index lifecycle assertions (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && PRINTK && BLOOD_TCG_FIXTURES
+	depends on SAMPLE_BLOOD_OWNED_KUNIT_TEST && SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT && !MODULES
+	depends on !PCI && !ACPI && !NET && !IOMMU_SUPPORT && !DEBUG_FS
+	depends on !SYSFS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Check private RAM after failed growth and replacement. Use only
+	  in a disposable, isolated, offline single-CPU software TCG guest.
+
 config SAMPLE_BLOOD_LIFECYCLE_KUNIT_TEST
 	bool "Blood Series and Palette vector lifetimes (isolated UP TCG only)"
 	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Reuse the verified leaf, stamp verification, objtool and clean rules.
+override bkt-gen := $(srctree)/scripts/blood-assert/author_assert.py
+include $(srctree)/scripts/Makefile.blood-kunit
+$(obj)/suite.stamp: $(srctree)/scripts/Makefile.blood-assert \
+		    $(srctree)/scripts/blood-assert/assertions.blood
