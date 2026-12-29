@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rb_expiry
+
+// Deadlines are keys. Finish with the first live deadline, or 256.
+@c_fn("bk_rb_expiry_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_rb_expiry_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if reply != 0u64 || bk.saved(event) != 0u16 { return 0u64 }
+        return bk.rb_lower_bound(0u8, 1u8)
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if !bk.rb_position_reply(event, reply) { return 0u64 }
+    // The validated result's upper half holds the key or 256 for END.
+    let deadline = (reply >> 16u64).to_u16().to_i32()
+    if deadline > bk.channel(event).to_i32() { return bk.finish(deadline) }
+    if pc == 7u8 { return bk.fail_errno(7u16) }
+    bk.rb_erase_advance(pc + 1u8)
+}

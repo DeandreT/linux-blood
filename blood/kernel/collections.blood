@@ -104,6 +104,25 @@ pub fn rb_lower_bound(key: u8, resume: u8) -> u64 {
 pub fn rb_next(resume: u8) -> u64 {
     collection_op(0xf2u8, 6u16, 0u8, 0u8, resume)
 }
+// Consume the current record. The reply is its strict successor or collection_end.
+pub fn rb_erase_advance(resume: u8) -> u64 {
+    collection_op(0xf2u8, 18u16, 0u8, 0u8, resume)
+}
+
+// Successful cursor continuations only. Non-range records repeat the key.
+pub fn rb_position_reply(event: u64, reply: u64) -> bool {
+    if !collection_event(event) || pc(event) == 0u8 || pc(event) >= 8u8 ||
+        previous_op(reply) != 0xf2u8 { return false }
+    let command = saved(event)
+    if pc(event) == 1u8 {
+        if command != 5u16 { return false }
+    } else if command != 5u16 && command != 6u16 && command != 18u16 {
+        return false
+    }
+    if collection_end(reply) { return true }
+    let key = collection_key(reply)
+    key >= 0i32 && key == (reply >> 8u64).to_u8().to_i32()
+}
 pub fn rb_count(resume: u8) -> u64 {
     collection_op(0xf2u8, 12u16, 0u8, 0u8, resume)
 }

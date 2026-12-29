@@ -32,6 +32,8 @@ enum bk_collection_command {
 	BK_COUNT,
 	BK_MAPLE_ALLOCATE,
 	BK_BITMAP_TRY_ACQUIRE_RUN,
+	/* 15..17 belong to the separate Maple offer dispatcher. */
+	BK_RB_ERASE_ADVANCE = 18,
 };
 
 #define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
@@ -40,6 +42,7 @@ enum bk_collection_command {
 #define BK_COLLECTION_MAPLE_ALLOCATE	BIT(BK_MAPLE_ALLOCATE)
 
 #define BK_COLLECTION_BITMAP_RUN	BIT(BK_BITMAP_TRY_ACQUIRE_RUN)
+#define BK_COLLECTION_RB_PRUNE		BIT(BK_RB_ERASE_ADVANCE)
 #define BK_BITMAP_NO_FIT		256
 
 struct bk_collection;
@@ -77,7 +80,8 @@ void bk_collection_end(struct bk_collection *owner, int status);
 bool bk_collection_wait_revoked(struct bk_collection *owner);
 #endif
 #if IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST) || \
-	IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
+	IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST) || \
+	IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST)
 void bk_collection_fail_after(struct bk_collection *owner, int successes);
 unsigned int bk_collection_allocated(struct bk_collection *owner);
 #endif

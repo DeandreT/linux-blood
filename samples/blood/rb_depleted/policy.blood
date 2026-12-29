@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rb_depleted
+
+// Inspect the suffix beginning at the requested bucket. Keep every positive balance.
+@c_fn("bk_rb_depleted_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_rb_depleted_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    let pc = bk.pc(event)
+    if pc == 0u8 {
+        if reply != 0u64 || bk.saved(event) != 0u16 { return 0u64 }
+        return bk.rb_lower_bound(bk.channel(event), 1u8)
+    }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if !bk.rb_position_reply(event, reply) { return 0u64 }
+    if bk.collection_end(reply) { return bk.finish(pc.to_i32() - 1i32) }
+    if pc == 7u8 { return bk.fail_errno(7u16) }
+    if bk.collection_value(reply) == 0i32 { return bk.rb_erase_advance(pc + 1u8) }
+    bk.rb_next(pc + 1u8)
+}

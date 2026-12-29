@@ -14,7 +14,8 @@
 
 #define BK_MAX_RECORDS	32
 #define BK_ACCOUNT_RECORDS (IS_ENABLED(CONFIG_SAMPLE_BLOOD_COLLECTIONS_KUNIT_TEST) || \
-			    IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST))
+			    IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST) || \
+			    IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST))
 
 struct bk_record {
 	/* Separate ownership link: never used for list iteration or splicing. */
@@ -581,7 +582,9 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 	struct bk_store *s;
 
 	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
-				   BK_COLLECTION_BITMAP_RUN)) ||
+				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE)) ||
+	    ((rights & BK_COLLECTION_RB_PRUNE) &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST) || owner->kind != BK_RBTREE)) ||
 	    ((rights & BK_COLLECTION_BITMAP_RUN) && owner->kind != BK_BITMAP) ||
 	    ((rights & BK_COLLECTION_MAPLE_ALLOCATE) && owner->kind != BK_MAPLE))
 		return -EINVAL;
@@ -634,12 +637,34 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	}
 	if (req->op != owner->kind || req->role != BK_COLLECTION_ROLE ||
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
-	    cmd < BK_INSERT || cmd > BK_BITMAP_TRY_ACQUIRE_RUN || req->arg > 0xffffff ||
+	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN && cmd != BK_RB_ERASE_ADVANCE) ||
+	    req->arg > 0xffffff ||
+	    (cmd == BK_RB_ERASE_ADVANCE &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST) ||
+	      owner->kind != BK_RBTREE || req->arg)) ||
 	    (cmd == BK_BITMAP_TRY_ACQUIRE_RUN && owner->kind != BK_BITMAP) ||
 	    (cmd == BK_MAPLE_ALLOCATE && owner->kind != BK_MAPLE))
 		return -EPROTO;
 	if (!(owner->rights & BIT(cmd)))
 		return -EACCES;
+	if (cmd == BK_RB_ERASE_ADVANCE) {
+		struct bk_record *victim = owner->cursor;
+		int erased;
+
+		if (!owner->positioned || !victim ||
+		    (call->saved != BK_SEEK && call->saved != BK_NEXT &&
+		     call->saved != BK_RB_ERASE_ADVANCE))
+			return -ESTALE;
+		/* Advance while linked. Rebalancing preserves the successor's address. */
+		ret = bk_position(owner, true, 0);
+		if (ret < 0)
+			return ret;
+		erased = bk_erase(owner, victim);
+		if (erased < 0)
+			return erased;
+		bk_resume(expected, req, ret);
+		return ret;
+	}
 	ret = bk_execute(owner, cmd, req->arg);
 	if (!(BK_COLLECTION_READ & BIT(cmd))) {
 		owner->cursor = NULL;
