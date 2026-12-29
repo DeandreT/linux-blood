@@ -17,7 +17,14 @@
 #define UNITS		16
 #define UNIT		SZ_4K
 
-extern u64 bk_spool_v1(u64 event, u64 reply);
+/* Closed build-time bindings: owner entry, named scalar export, last channel. */
+#define SPAN_BINDINGS(X)				\
+	X(spool, bk_spool_v1, 4)			\
+	X(journal_pair, bk_journal_pair_v1, 2)
+
+#define SPAN_ID(name, leaf, limit) BIND_##name,
+enum span_binding { SPAN_BINDINGS(SPAN_ID) };
+#undef SPAN_ID
 
 struct span {
 	struct list_head blocks;
@@ -28,6 +35,13 @@ struct span {
 struct totals {
 	unsigned int accepted, full, completed, expired, cleared, recovered;
 	unsigned int blocks, orders, coverage, stale, before_drain;
+	unsigned int verified, steps;
+	struct {
+		u8 op;
+		u16 saved;
+		u32 arg;
+		int result;
+	} trace[BK_MAX_STEPS - 1];
 };
 
 struct pool {
@@ -47,6 +61,52 @@ static int geometry(unsigned int first, unsigned int count, unsigned int align)
 	if (!is_power_of_2(align) || align > UNITS || !IS_ALIGNED(first | count, align))
 		return -EINVAL;
 	return 0;
+}
+
+/*
+ * Under pool_lock, compare the allocator's view of every unit with the
+ * ordered live lists and ticket stamps. Free bytes must still be zero.
+ */
+static bool intact_pool(struct pool *p)
+{
+	struct gpu_buddy_block *owner[UNITS] = {};
+	u8 stamp[UNITS] = {};
+	unsigned int i, used = 0;
+
+	for (i = 0; i < ARRAY_SIZE(p->slots); i++) {
+		struct span *s = &p->slots[i];
+		struct gpu_buddy_block *block;
+		unsigned int pos = s->first;
+
+		if (!s->ticket) {
+			if (!list_empty(&s->blocks))
+				return false;
+			continue;
+		}
+		list_for_each_entry(block, &s->blocks, link) {
+			u64 n = gpu_buddy_block_size(&p->mm, block) / UNIT;
+
+			if (gpu_buddy_block_offset(block) != pos * UNIT ||
+			    !n || n > UNITS - pos)
+				return false;
+			while (n) {
+				if (owner[pos])
+					return false;
+				owner[pos] = block;
+				stamp[pos++] = s->ticket;
+				used++;
+				n--;
+			}
+		}
+		if (pos != s->first + s->count)
+			return false;
+	}
+	for (i = 0; i < UNITS; i++) {
+		if (gpu_buddy_allocated_addr_to_block(&p->mm, i * UNIT) != owner[i] ||
+		    memchr_inv(p->ram + i * UNIT, stamp[i], UNIT))
+			return false;
+	}
+	return p->mm.avail == (UNITS - used) * UNIT;
 }
 
 /* Zero ticket with the current free count means logical ENOSPC only. */
@@ -70,11 +130,14 @@ static int reserve_span(struct pool *p, unsigned int first, unsigned int count,
 		}
 	if (!s)
 		return -EBUSY;
+	if (!intact_pool(p))
+		return -EIO;
 	ret = gpu_buddy_alloc_blocks(&p->mm, pos, end, size, align * UNIT,
 				     &s->blocks, GPU_BUDDY_RANGE_ALLOCATION);
 	if (ret == -ENOSPC) {
-		if (p->mm.avail != before || !list_empty(&s->blocks))
+		if (p->mm.avail != before || !list_empty(&s->blocks) || !intact_pool(p))
 			return -EIO;
+		p->stats.verified++;
 		p->stats.full++;
 		return before / UNIT;
 	}
@@ -166,16 +229,26 @@ static int dispatch_span(struct pool *p, const struct bk_call *c,
 		return -EPROTO;
 	if (r->op == BK_OP_FINISH)
 		return 0;
+	if (p->stats.steps >= ARRAY_SIZE(p->stats.trace))
+		return -ELOOP;
 	if (r->op == RESERVE)
 		ret = reserve_span(p, r->arg >> 16, (r->arg >> 8) & 0xff, r->arg & 0xff);
 	else
 		ret = complete_span(p, r->saved);
+	p->stats.trace[p->stats.steps].op = r->op;
+	p->stats.trace[p->stats.steps].saved = r->saved;
+	p->stats.trace[p->stats.steps].arg = r->arg;
+	p->stats.trace[p->stats.steps++].result = ret;
 	if (ret >= 0)
 		bk_resume(&p->expected, r, ret);
 	return ret;
 }
 
-BK_DEFINE_RUNNER(run_spool, bk_spool_v1, dispatch_span, struct pool)
+#define SPAN_RUNNER(name, leaf, limit)					\
+	extern u64 leaf(u64 event, u64 reply);				\
+	BK_DEFINE_RUNNER(run_##name, leaf, dispatch_span, struct pool)
+SPAN_BINDINGS(SPAN_RUNNER)
+#undef SPAN_RUNNER
 
 static int admission(void)
 {
@@ -185,15 +258,26 @@ static int admission(void)
 	return bk_spanpool_ready() ? 0 : -ENODEV;
 }
 
-static int spool(u8 channel, struct totals *stats, s32 *out)
+static int serve_pool(enum span_binding id, u8 channel, struct totals *stats, s32 *out)
 {
 	struct pool p = { .expected.channel = channel };
 	unsigned int i;
 	s32 value;
 	int ret;
 
-	if (!channel || channel > 4 || !stats || !out)
+	if (!channel || !stats || !out)
 		return -EINVAL;
+	switch (id) {
+#define SPAN_LIMIT(name, leaf, limit)		\
+	case BIND_##name:			\
+		if (channel > limit)		\
+			return -EINVAL;		\
+		break;
+	SPAN_BINDINGS(SPAN_LIMIT)
+#undef SPAN_LIMIT
+	default:
+		return -EINVAL;
+	}
 	*stats = (struct totals){};
 	ret = admission();
 	if (ret)
@@ -208,7 +292,16 @@ static int spool(u8 channel, struct totals *stats, s32 *out)
 	if (ret)
 		goto free_ram;
 	gpu_buddy_driver_set_lock(&p.mm, &pool_lock);
-	ret = run_spool(&p, POOL_ID, POOL_ID, channel, &value);
+	switch (id) {
+#define SPAN_CALL(name, leaf, limit)						\
+	case BIND_##name:							\
+		ret = run_##name(&p, POOL_ID, POOL_ID, channel, &value);	\
+		break;
+	SPAN_BINDINGS(SPAN_CALL)
+#undef SPAN_CALL
+	default:
+		ret = -EINVAL;
+	}
 	p.stats.before_drain = p.mm.avail / UNIT;
 	for (i = ARRAY_SIZE(p.slots); i--;)
 		if (p.slots[i].ticket && retire_span(&p, &p.slots[i], true) < 0)
@@ -216,7 +309,7 @@ static int spool(u8 channel, struct totals *stats, s32 *out)
 	p.stats.recovered = p.mm.avail / UNIT;
 	if (p.mm.avail != p.mm.size || memchr_inv(p.ram, 0, SZ_64K) ||
 	    p.stats.accepted != p.stats.completed + p.stats.expired ||
-	    p.stats.cleared != p.stats.accepted)
+	    p.stats.cleared != p.stats.accepted || !intact_pool(&p))
 		ret = -EIO;
 	gpu_buddy_fini(&p.mm);
 	*stats = p.stats;
@@ -226,6 +319,15 @@ free_ram:
 	kfree(p.ram);
 	return ret;
 }
+
+#define SPAN_ENTRY(name, leaf, limit)					\
+	static int name(u8 channel, struct totals *stats, s32 *out)	\
+	{								\
+		return serve_pool(BIND_##name, channel, stats, out);	\
+	}
+SPAN_BINDINGS(SPAN_ENTRY)
+#undef SPAN_ENTRY
+#undef SPAN_BINDINGS
 
 static void spanpool_exact(struct kunit *test)
 {
@@ -320,6 +422,62 @@ static void spanpool_wire(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, p.stats.accepted, 0U);
 }
 
+static void journal_prefix(struct kunit *test, const struct totals *s)
+{
+	KUNIT_EXPECT_EQ(test, s->trace[0].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s->trace[0].arg, 0x080404U);
+	KUNIT_EXPECT_EQ(test, s->trace[0].saved, 0);
+	KUNIT_EXPECT_EQ(test, s->trace[0].result, 0x10c);
+	KUNIT_EXPECT_EQ(test, s->trace[1].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s->trace[1].arg, 0x040804U);
+	KUNIT_EXPECT_EQ(test, s->trace[1].saved, 1);
+	KUNIT_EXPECT_EQ(test, s->trace[1].result, 12);
+	KUNIT_EXPECT_EQ(test, s->full, 1U);
+	KUNIT_EXPECT_EQ(test, s->verified, 1U);
+	KUNIT_EXPECT_EQ(test, s->before_drain, 12U);
+	KUNIT_EXPECT_EQ(test, s->expired, 1U);
+	KUNIT_EXPECT_EQ(test, s->stale, 0U);
+	KUNIT_EXPECT_EQ(test, s->recovered, 16U);
+}
+
+static void journal_recover(struct kunit *test)
+{
+	struct totals s;
+	s32 out = -1;
+
+	KUNIT_ASSERT_EQ(test, journal_pair(1, &s, &out), 0);
+	KUNIT_EXPECT_EQ(test, out, 12);
+	KUNIT_ASSERT_EQ(test, s.steps, 4U);
+	journal_prefix(test, &s);
+	KUNIT_EXPECT_EQ(test, s.trace[2].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s.trace[2].arg, 0x040404U);
+	KUNIT_EXPECT_EQ(test, s.trace[2].saved, 1);
+	KUNIT_EXPECT_EQ(test, s.trace[2].result, 0x208);
+	KUNIT_EXPECT_EQ(test, s.trace[3].op, COMPLETE);
+	KUNIT_EXPECT_EQ(test, s.trace[3].arg, 2U);
+	KUNIT_EXPECT_EQ(test, s.trace[3].saved, 2);
+	KUNIT_EXPECT_EQ(test, s.trace[3].result, 12);
+	KUNIT_EXPECT_EQ(test, s.accepted, 2U);
+	KUNIT_EXPECT_EQ(test, s.completed, 1U);
+	KUNIT_EXPECT_EQ(test, s.cleared, 2U);
+	KUNIT_EXPECT_EQ(test, s.coverage, 0xff0U);
+}
+
+static void journal_abort(struct kunit *test)
+{
+	struct totals s;
+	s32 out = -1;
+
+	KUNIT_ASSERT_EQ(test, journal_pair(2, &s, &out), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, out, -1);
+	KUNIT_ASSERT_EQ(test, s.steps, 2U);
+	journal_prefix(test, &s);
+	KUNIT_EXPECT_EQ(test, s.accepted, 1U);
+	KUNIT_EXPECT_EQ(test, s.completed, 0U);
+	KUNIT_EXPECT_EQ(test, s.cleared, 1U);
+	KUNIT_EXPECT_EQ(test, s.coverage, 0xf00U);
+}
+
 static int spanpool_guest(struct kunit *test)
 {
 	return admission();
@@ -332,6 +490,8 @@ static struct kunit_case spanpool_cases[] = {
 	KUNIT_CASE(spanpool_expire_pair),
 	KUNIT_CASE(spanpool_bounds),
 	KUNIT_CASE(spanpool_wire),
+	KUNIT_CASE(journal_recover),
+	KUNIT_CASE(journal_abort),
 	{}
 };
 
