@@ -93,3 +93,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST) += view_route/ srcu_replace/
 obj-$(CONFIG_SAMPLE_BLOOD_IRQ_HANDOFF_KUNIT_TEST) += irq_lanes/ irq_bucket/ irq_handoff/
 obj-$(CONFIG_SAMPLE_BLOOD_THERM_READ_KUNIT_TEST) += therm_read/
 obj-$(CONFIG_SAMPLE_BLOOD_VIRTUAL_SCAN_KUNIT_TEST) += virtual_blank/ virtual_count/ virtual_scan/
+obj-$(CONFIG_SAMPLE_BLOOD_BITMAP_IDS_KUNIT_TEST) += id_offer/ id_capacity/ bitmap_ids/

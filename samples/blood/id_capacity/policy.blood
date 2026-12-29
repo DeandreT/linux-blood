@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_id_capacity
+
+// Compact to eight slots. Retirement permits returning just the first
+// displaced ID; the kernel still refuses to truncate any remaining live ID.
+priv fn compact(event: u64, reply: u64, retire: bool) -> u64 {
+    let pc = bk.pc(event)
+    if retire {
+        if pc == 0u8 { return bk.bitmap_scan(8u8, 1u8) }
+        if pc == 1u8 {
+            if bk.collection_end(reply) { return bk.fail_errno(2u16) }
+            let high = bk.collection_value(reply)
+            if high < 8i32 { return 0u64 }
+            return bk.bitmap_release(high.to_u8(), 2u8)
+        }
+        if pc == 2u8 { return bk.bitmap_resize(8u8, 3u8) }
+        if pc == 3u8 { return bk.bitmap_count(4u8) }
+        if pc == 4u8 { return bk.finish(bk.collection_value(reply)) }
+    } else {
+        if pc == 0u8 { return bk.bitmap_resize(8u8, 1u8) }
+        if pc == 1u8 { return bk.bitmap_count(2u8) }
+        if pc == 2u8 { return bk.finish(bk.collection_value(reply)) }
+    }
+    0u64
+}
+
+@c_fn("bk_id_capacity_v1", signal_safe: true)
+pub fn bk_id_capacity_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let mode = bk.channel(event)
+    if mode == 0u8 || mode == 1u8 { return compact(event, reply, mode == 1u8) }
+    if mode != 2u8 { return 0u64 }
+    let pc = bk.pc(event)
+    if pc == 0u8 { return bk.bitmap_resize(80u8, 1u8) }
+    if pc == 1u8 { return bk.bitmap_acquire(64u8, 2u8) }
+    if pc == 2u8 && bk.bitmap_acquired(event, reply) {
+        return bk.finish(bk.collection_value(reply))
+    }
+    0u64
+}

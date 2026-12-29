@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_id_offer
+
+// Skip slot zero. The channel is the caller's inclusive ID ceiling.
+@c_fn("bk_id_offer_v1", signal_safe: true)
+pub fn bk_id_offer_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let pc = bk.pc(event)
+    if pc == 0u8 { return bk.bitmap_acquire(1u8, 1u8) }
+    if pc != 1u8 || !bk.bitmap_acquired(event, reply) { return 0u64 }
+    let candidate = bk.collection_value(reply)
+    if candidate > bk.channel(event).to_i32() { return bk.fail_errno(122u16) }
+    bk.finish(candidate)
+}
