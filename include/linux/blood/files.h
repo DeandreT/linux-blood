@@ -229,6 +229,34 @@ static inline ssize_t bk_file_transfer(struct kiocb *iocb, struct iov_iter *iter
 	return copied;
 }
 
+/* Only after a successful write grant. Bound the private cursor, never
+ * the size of the requested record. The caller owns the iterator.
+ */
+static inline ssize_t bk_file_write_exact(struct kiocb *iocb, struct iov_iter *from,
+					  size_t size, size_t available)
+{
+	struct bk_file *state = iocb->ki_filp->private_data;
+	struct iov_iter cursor = *from;
+	u8 scratch[BK_FILE_MAX];
+
+	if (iocb->ki_pos < 0 || !size || size > sizeof(scratch) || iov_iter_rw(from) != WRITE)
+		return -EINVAL;
+	if (!iov_iter_count(from))
+		return 0;
+	if (iov_iter_count(from) != size)
+		return -EMSGSIZE;
+	iov_iter_truncate(&cursor, available);
+	if (copy_from_iter(scratch, size, &cursor) != size)
+		return -EFAULT;
+
+	guard(mutex)(&state->lock);
+	memcpy(state->bytes, scratch, size);
+	state->length = size;
+	iov_iter_advance(from, size);
+	iocb->ki_pos = 0;
+	return size;
+}
+
 /* Match the complete encoding, including type, direction and size. */
 static inline int bk_file_command(unsigned int cmd)
 {
@@ -296,7 +324,8 @@ static inline long bk_file_user_ioctl(struct bk_file *state, int action, void __
 	__ret;									\
 })
 
-#define BK_DEFINE_MISC(tag, policy) __BK_DEFINE_MISC(tag, policy, bk_file_user_ioctl)
+#define BK_DEFINE_MISC(tag, policy) __BK_DEFINE_MISC(tag, policy, bk_file_user_ioctl, false)
+#define BK_DEFINE_MISC_EXACT(tag, policy) __BK_DEFINE_MISC(tag, policy, bk_file_user_ioctl, true)
 
 #define BK_DEFINE_MISC_CHECKED(tag, policy, validator)				\
 extern u32 validator(u32 value, u32 reserved);					\
@@ -307,10 +336,10 @@ static long tag##_checked(struct bk_file *state, int action, void __user *arg)	\
 	return __BK_FILE_CHECKED_SET(state, arg, copy_from_user, validator,	\
 				     bk_file_scalar);				\
 }										\
-__BK_DEFINE_MISC(tag, policy, tag##_checked)
+__BK_DEFINE_MISC(tag, policy, tag##_checked, false)
 
 /* Instantiate direct calls to one policy and a fixed native fops table. */
-#define __BK_DEFINE_MISC(tag, policy, handle)						\
+#define __BK_DEFINE_MISC(tag, policy, handle, exact)					\
 extern u64 policy(u64 event, u64 reply);						\
 BK_DEFINE_RUNNER(tag##_run, policy, bk_file_dispatch, struct bk_file_grant)		\
 static int tag##_grant(enum bk_file_action action, u16 *arg)				\
@@ -347,7 +376,11 @@ static ssize_t tag##_io(struct kiocb *iocb, struct iov_iter *iter, bool writing)
 	if (ret)									\
 		return ret;								\
 	ret = tag##_grant(writing ? BK_FILE_WRITE : BK_FILE_READ, &limit);		\
-	return ret ?: bk_file_transfer(iocb, iter, writing, limit, SIZE_MAX);		\
+	if (ret)									\
+		return ret;								\
+	if (writing && (exact))								\
+		return bk_file_write_exact(iocb, iter, limit, SIZE_MAX);			\
+	return bk_file_transfer(iocb, iter, writing, limit, SIZE_MAX);			\
 }											\
 static ssize_t tag##_read(struct kiocb *iocb, struct iov_iter *iter)			\
 {											\

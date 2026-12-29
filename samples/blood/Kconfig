@@ -614,4 +614,16 @@ config SAMPLE_BLOOD_TIMING_RETRY_KUNIT_TEST
 	  Compare a private one-shot timer with delayed software work.
 	  Only for an isolated headless software TCG guest.
 
+config SAMPLE_BLOOD_FILE_EXACT_KUNIT_TEST
+	bool "Blood exact record writes (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !ACPI && !NET && !IOMMU_SUPPORT
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Exercise private RAM iterators and per-open record replacement.
+	  No device registration, descriptor or userspace access.
+
 endif # BLOOD
