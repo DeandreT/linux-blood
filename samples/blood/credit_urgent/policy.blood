@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_credit_urgent
+
+// Foreground work may consume the last unit. Completion returns one unit
+// on a separate channel with only ADD authority.
+@c_fn("bk_credit_urgent_v1", signal_safe: true)
+pub fn bk_credit_urgent_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0x8eu8 || bk.entry(event) != 0x8eu8 ||
+        bk.flags(event) != 0u8 || bk.saved(event) != 0u16 { return 0u64 }
+    let ch = bk.channel(event)
+    if ch > 1u8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if ch == 1u8 { return bk.sync_add(1u16, 1u8) }
+        return bk.sync_take(0u16, 2000u16, 1u8)
+    }
+    if bk.pc(event) != 1u8 { return 0u64 }
+    if ch == 1u8 {
+        let count = bk.sync_value(reply)
+        if bk.previous_op(reply) != 0xd3u8 || count < 1i32 { return 0u64 }
+        return bk.finish(count)
+    }
+    let left = bk.sync_take_value(reply, 0u16)
+    if left < 0i32 { return 0u64 }
+    bk.finish(left)
+}

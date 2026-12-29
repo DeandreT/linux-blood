@@ -2284,6 +2284,14 @@ config BLOOD_SYNC
 	  Allow trusted sleepable callbacks to grant scoped synchronization
 	  operations to a scalar Blood policy.
 
+config BLOOD_SYNC_CREDIT
+	bool "Blood guarded single-credit waits"
+	depends on BLOOD_SYNC
+	default n
+	help
+	  Allow a trusted owner to grant an interruptible wait and debit
+	  of one counter unit above a reserve. Existing grants are unchanged.
+
 config BLOOD_SOFTWARE_DEVICES
 	bool "Blood software device ownership"
 	depends on BLOOD=y && X86_64

@@ -4,11 +4,20 @@
 #include <linux/limits.h>
 #include <linux/sched/signal.h>
 
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+#define BK_SYNC_LAST_OP BK_SYNC_TAKE
+#else
+#define BK_SYNC_LAST_OP BK_SYNC_CANCEL
+#endif
+
 void bk_sync_init(struct bk_sync *s, const void *owner)
 {
 	*s = (struct bk_sync) { .owner = owner };
 	mutex_init(&s->lock);
 	init_waitqueue_head(&s->queue);
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+	init_waitqueue_head(&s->credits);
+#endif
 	init_completion(&s->drained);
 #ifdef CONFIG_BLOOD_SYNC_KUNIT_TEST
 	init_completion(&s->first_queued);
@@ -49,13 +58,21 @@ out:
 	return ret;
 }
 
+static void wake_all_waiters(struct bk_sync *s)
+{
+	wake_up_all(&s->queue);
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+	wake_up_all(&s->credits);
+#endif
+}
+
 int bk_sync_revoke(struct bk_sync *s, const void *owner)
 {
 	if (!owner || owner != s->owner)
 		return -ENODEV;
 	mutex_lock(&s->lock);
 	s->live = false;
-	wake_up_all(&s->queue);
+	wake_all_waiters(s);
 	if (!s->active)
 		complete_all(&s->drained);
 	mutex_unlock(&s->lock);
@@ -89,7 +106,7 @@ int bk_sync_begin(struct bk_sync_call *ctx, struct bk_sync *s, const void *owner
 
 	if (!owner || s->owner != owner || !ticket || ticket->service != s)
 		return -ESTALE;
-	if (!rights || (rights & ~BK_SYNC_RIGHTS))
+	if (!rights || (rights & ~GENMASK(BK_SYNC_LAST_OP - BK_SYNC_LOAD, 0)))
 		return -EINVAL;
 	mutex_lock(&s->lock);
 	if (s->generation != ticket->generation)
@@ -119,15 +136,20 @@ void bk_sync_end(struct bk_sync_call *ctx)
 	ctx->service = NULL;
 }
 
-/* Enter and return with the mutex held. Queue before releasing the predicate
- * lock. Exclusive entries require an actual wake-all for a pair of sleepers.
+/* A negative reserve selects immutable snapshot notification. Queue before
+ * releasing the predicate lock and always return with it held.
  */
-static int bk_sync_wait_locked(struct bk_sync *s, unsigned int ms)
+static int bk_sync_wait_locked(struct bk_sync *s, unsigned int ms, int reserve)
 {
 	unsigned long deadline = jiffies + msecs_to_jiffies(ms);
+	wait_queue_head_t *queue = &s->queue;
 	DEFINE_WAIT(wait);
 
 	lockdep_assert_held(&s->lock);
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+	if (reserve >= 0)
+		queue = &s->credits;
+#endif
 	for (;;) {
 		unsigned long now = jiffies;
 		long remaining = 1;
@@ -136,13 +158,15 @@ static int bk_sync_wait_locked(struct bk_sync *s, unsigned int ms)
 			return -ENODEV;
 		if (s->cancelled)
 			return -ECANCELED;
-		if (s->ready)
+		if (reserve < 0 && s->ready)
 			return s->snapshot;
 		if (signal_pending(current))
 			return -EINTR;
 		if (time_after_eq(now, deadline))
 			return -ETIMEDOUT;
-		prepare_to_wait_exclusive(&s->queue, &wait, TASK_INTERRUPTIBLE);
+		if (reserve >= 0 && s->counter > reserve)
+			return --s->counter;
+		prepare_to_wait_exclusive(queue, &wait, TASK_INTERRUPTIBLE);
 #ifdef CONFIG_BLOOD_SYNC_KUNIT_TEST
 		if (++s->queued == 1)
 			complete(&s->first_queued);
@@ -152,7 +176,7 @@ static int bk_sync_wait_locked(struct bk_sync *s, unsigned int ms)
 		mutex_unlock(&s->lock);
 		if (!signal_pending(current))
 			remaining = schedule_timeout(deadline - now);
-		finish_wait(&s->queue, &wait);
+		finish_wait(queue, &wait);
 		mutex_lock(&s->lock);
 #ifdef CONFIG_BLOOD_SYNC_KUNIT_TEST
 		s->queued--;
@@ -181,6 +205,10 @@ static int bk_sync_apply(struct bk_sync_call *ctx, u8 op, u32 arg)
 		if (!arg || arg > U16_MAX - s->counter)
 			return -ERANGE;
 		s->counter += arg;
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+		/* The first waiter may need a larger reserve than its peers. */
+		wake_up_all(&s->credits);
+#endif
 		return s->counter;
 	case BK_SYNC_SUB:
 		if (!arg || arg > s->counter)
@@ -202,18 +230,26 @@ static int bk_sync_apply(struct bk_sync_call *ctx, u8 op, u32 arg)
 		s->ready = true;
 		wake_up_all(&s->queue);
 		return s->snapshot;
-	case BK_SYNC_WAIT:
+	case BK_SYNC_TAKE:
+	case BK_SYNC_WAIT: {
+		int reserve = -1;
+
 		if (ctx->waited)
 			return -EPROTO;
+		if (op == BK_SYNC_TAKE) {
+			reserve = arg >> 11;
+			arg &= GENMASK(10, 0);
+		}
 		if (!arg || arg > BK_SYNC_MAX_MS)
 			return -ERANGE;
 		ctx->waited = true;
-		return bk_sync_wait_locked(s, arg);
+		return bk_sync_wait_locked(s, arg, reserve);
+	}
 	case BK_SYNC_CANCEL:
 		if (arg)
 			return -EPROTO;
 		s->cancelled = true;
-		wake_up_all(&s->queue);
+		wake_all_waiters(s);
 		return 0;
 	default:
 		return -EPROTO;
@@ -234,7 +270,7 @@ int bk_sync_dispatch(struct bk_sync_call *ctx, const struct bk_call *call,
 		ret = -ENODEV;
 	else if (req->op == BK_OP_FINISH)
 		ret = ctx->pc && bk_match(req, BK_OP_FINISH, 0, 0, ctx->last) ? 0 : -EPROTO;
-	else if (req->op < BK_SYNC_LOAD || req->op > BK_SYNC_CANCEL ||
+	else if (req->op < BK_SYNC_LOAD || req->op > BK_SYNC_LAST_OP ||
 		 req->role != BK_SYNC_ROLE || req->saved || req->arg > 0xffffff ||
 		 req->resume != ctx->pc + 1 || ctx->pc >= BK_MAX_STEPS - 1)
 		ret = -EPROTO;

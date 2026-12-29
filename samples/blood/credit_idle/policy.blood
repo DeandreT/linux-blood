@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_credit_idle
+
+// Background maintenance leaves one unit for foreground work.
+@c_fn("bk_credit_idle_v1", signal_safe: true)
+pub fn bk_credit_idle_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.bus(event) != 0x8eu8 || bk.entry(event) != 0x8eu8 ||
+        bk.flags(event) != 0u8 || bk.saved(event) != 0u16 { return 0u64 }
+    let ch = bk.channel(event)
+    if ch > 1u8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        if ch == 1u8 { return bk.sync_take(1u16, 10u16, 1u8) }
+        return bk.sync_take(1u16, 2000u16, 1u8)
+    }
+    if bk.pc(event) != 1u8 { return 0u64 }
+    let left = bk.sync_take_value(reply, 1u16)
+    if left < 1i32 { return 0u64 }
+    bk.finish(left)
+}

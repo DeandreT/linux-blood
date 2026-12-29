@@ -20,7 +20,9 @@
 #define BK_SYNC_PUBLISH		0xd6
 #define BK_SYNC_WAIT		0xd7
 #define BK_SYNC_CANCEL		0xd8
+#define BK_SYNC_TAKE		0xd9
 #define BK_SYNC_RIGHT(op)	BIT((op) - BK_SYNC_LOAD)
+/* Keep legacy aggregate grants unchanged. TAKE requires an explicit grant. */
 #define BK_SYNC_RIGHTS		GENMASK(8, 0)
 #define BK_SYNC_MAX_MS		2000
 #define BK_SYNC_MAX_ACTIVE	16
@@ -29,6 +31,9 @@ struct bk_sync {
 	const void *owner;
 	struct mutex lock;
 	wait_queue_head_t queue;
+#ifdef CONFIG_BLOOD_SYNC_CREDIT
+	wait_queue_head_t credits;
+#endif
 	struct completion drained;
 	atomic_t cell;
 	u64 generation;

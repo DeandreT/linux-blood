@@ -41,6 +41,21 @@ pub fn sync_cancel(resume: u8) -> u64 {
     request(0xd8u8, 14u8, resume, 0u16, 0u32)
 }
 
+// Debit one above the reserve, returning the remaining balance.
+pub fn sync_take(reserve: u16, ms: u16, resume: u8) -> u64 {
+    if reserve > 8191u16 || ms == 0u16 || ms > 2000u16 { return 0u64 }
+    request(0xd9u8, 14u8, resume, 0u16, (reserve.to_u32() << 11u32) | ms.to_u32())
+}
+
+pub fn sync_take_value(reply: u64, reserve: u16) -> i32 {
+    if reserve > 8191u16 || previous_op(reply) != 0xd9u8 || previous_role(reply) != 14u8 ||
+        (reply >> 32u64).to_u16() != 0u16 { return -71i32 }
+    let value = result(reply)
+    if value < -4095i32 || value > 65534i32 { return -71i32 }
+    if value >= 0i32 && value < reserve.to_i32() { return -71i32 }
+    value
+}
+
 pub fn sync_value(reply: u64) -> i32 {
     let op = previous_op(reply)
     if op < 0xd0u8 || op > 0xd8u8 || previous_role(reply) != 14u8 ||
