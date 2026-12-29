@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_span_workspace
+
+// Keep the workspace while replacing scratch at the same offset.
+// Channel 1 commits the replacement; channel 2 submits its predecessor.
+@c_fn("bk_span_workspace_v1", signal_safe: true)
+pub fn bk_span_workspace_v1(event: u64, reply: u64) -> u64 {
+    if !bk.spanpool_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let mode = bk.channel(event)
+    if mode != 1u8 && mode != 2u8 { return bk.fail_errno(22u16) }
+    let step = bk.pc(event)
+    let keep = bk.saved(event)
+    let op = bk.previous_op(reply)
+    let value = bk.result(reply)
+    if step == 0u8 { return bk.spanpool_reserve(0u8, 4u8, 4u8, 0u16, 1u8) }
+    if step == 1u8 && keep == 0u16 && op == 0xf0u8 && value == 0x10ci32 {
+        return bk.spanpool_reserve(4u8, 4u8, 4u8, bk.spanpool_ticket(reply), 2u8)
+    }
+    if step == 2u8 && keep == 1u16 && op == 0xf0u8 && value == 0x208i32 {
+        return bk.spanpool_complete(bk.spanpool_ticket(reply), 3u8)
+    }
+    if step == 3u8 && keep == 2u16 && op == 0xf1u8 && value == 12i32 {
+        return bk.spanpool_reserve(4u8, 4u8, 4u8, keep, 4u8)
+    }
+    if step == 4u8 && keep == 2u16 && op == 0xf0u8 && value == 0x308i32 {
+        if mode == 2u8 { return bk.spanpool_complete(keep, 5u8) }
+        return bk.spanpool_complete(bk.spanpool_ticket(reply), 5u8)
+    }
+    if mode == 1u8 && step == 5u8 && keep == 3u16 && op == 0xf1u8 && value == 12i32 {
+        return bk.spanpool_complete(1u16, 6u8)
+    }
+    if mode == 1u8 && step == 6u8 && keep == 1u16 && op == 0xf1u8 && value == 16i32 {
+        return bk.finish(value)
+    }
+    bk.fail_errno(71u16)
+}

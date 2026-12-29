@@ -20,7 +20,8 @@
 /* Closed build-time bindings: owner entry, named scalar export, last channel. */
 #define SPAN_BINDINGS(X)				\
 	X(spool, bk_spool_v1, 4)			\
-	X(journal_pair, bk_journal_pair_v1, 2)
+	X(journal_pair, bk_journal_pair_v1, 2)		\
+	X(span_workspace, bk_span_workspace_v1, 2)
 
 #define SPAN_ID(name, leaf, limit) BIND_##name,
 enum span_binding { SPAN_BINDINGS(SPAN_ID) };
@@ -36,6 +37,11 @@ struct totals {
 	unsigned int accepted, full, completed, expired, cleared, recovered;
 	unsigned int blocks, orders, coverage, stale, before_drain;
 	unsigned int verified, steps;
+	bool intact_before_drain;
+	struct {
+		unsigned int first, count;
+		u16 ticket;
+	} live[2];
 	struct {
 		u8 op;
 		u16 saved;
@@ -303,6 +309,18 @@ static int serve_pool(enum span_binding id, u8 channel, struct totals *stats, s3
 		ret = -EINVAL;
 	}
 	p.stats.before_drain = p.mm.avail / UNIT;
+	/* Snapshot only scalars while the lists and stamps are still live. */
+	BUILD_BUG_ON(ARRAY_SIZE(p.slots) != ARRAY_SIZE(p.stats.live));
+	if (!ret || ret == -ESTALE) {
+		p.stats.intact_before_drain = intact_pool(&p);
+		if (!p.stats.intact_before_drain)
+			ret = -EIO;
+	}
+	for (i = 0; i < ARRAY_SIZE(p.slots); i++) {
+		p.stats.live[i].ticket = p.slots[i].ticket;
+		p.stats.live[i].first = p.slots[i].first;
+		p.stats.live[i].count = p.slots[i].count;
+	}
 	for (i = ARRAY_SIZE(p.slots); i--;)
 		if (p.slots[i].ticket && retire_span(&p, &p.slots[i], true) < 0)
 			ret = -EIO;
@@ -345,6 +363,62 @@ static void spanpool_exact(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, s.recovered, 16U);
 }
 
+static void workspace_check(struct kunit *test, bool stale)
+{
+	struct totals s;
+	s32 out = -1;
+
+	KUNIT_ASSERT_EQ(test, span_workspace(stale ? 2 : 1, &s, &out),
+			stale ? -ESTALE : 0);
+	KUNIT_EXPECT_EQ(test, out, stale ? -1 : 16);
+	KUNIT_ASSERT_EQ(test, s.steps, stale ? 5U : 6U);
+	KUNIT_EXPECT_EQ(test, s.trace[0].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s.trace[0].arg, 0x000404U);
+	KUNIT_EXPECT_EQ(test, s.trace[0].saved, 0);
+	KUNIT_EXPECT_EQ(test, s.trace[0].result, 0x10c);
+	KUNIT_EXPECT_EQ(test, s.trace[1].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s.trace[1].arg, 0x040404U);
+	KUNIT_EXPECT_EQ(test, s.trace[1].saved, 1);
+	KUNIT_EXPECT_EQ(test, s.trace[1].result, 0x208);
+	KUNIT_EXPECT_EQ(test, s.trace[2].op, COMPLETE);
+	KUNIT_EXPECT_EQ(test, s.trace[2].saved, 2);
+	KUNIT_EXPECT_EQ(test, s.trace[2].arg, 2U);
+	KUNIT_EXPECT_EQ(test, s.trace[2].result, 12);
+	KUNIT_EXPECT_EQ(test, s.trace[3].op, RESERVE);
+	KUNIT_EXPECT_EQ(test, s.trace[3].arg, 0x040404U);
+	KUNIT_EXPECT_EQ(test, s.trace[3].saved, 2);
+	KUNIT_EXPECT_EQ(test, s.trace[3].result, 0x308);
+	KUNIT_EXPECT_EQ(test, s.trace[4].op, COMPLETE);
+	KUNIT_EXPECT_EQ(test, s.trace[4].saved, stale ? 2 : 3);
+	KUNIT_EXPECT_EQ(test, s.trace[4].arg, stale ? 2U : 3U);
+	KUNIT_EXPECT_EQ(test, s.trace[4].result, stale ? -ESTALE : 12);
+	KUNIT_EXPECT_TRUE(test, s.intact_before_drain);
+	KUNIT_EXPECT_EQ(test, s.before_drain, stale ? 8U : 16U);
+	if (stale) {
+		KUNIT_EXPECT_EQ(test, s.live[0].ticket, 1);
+		KUNIT_EXPECT_EQ(test, s.live[0].first, 0U);
+		KUNIT_EXPECT_EQ(test, s.live[0].count, 4U);
+		KUNIT_EXPECT_EQ(test, s.live[1].ticket, 3);
+		KUNIT_EXPECT_EQ(test, s.live[1].first, 4U);
+		KUNIT_EXPECT_EQ(test, s.live[1].count, 4U);
+	} else {
+		KUNIT_EXPECT_EQ(test, s.trace[5].op, COMPLETE);
+		KUNIT_EXPECT_EQ(test, s.trace[5].saved, 1);
+		KUNIT_EXPECT_EQ(test, s.trace[5].arg, 1U);
+		KUNIT_EXPECT_EQ(test, s.trace[5].result, 16);
+		KUNIT_EXPECT_EQ(test, s.live[0].ticket, 0);
+		KUNIT_EXPECT_EQ(test, s.live[1].ticket, 0);
+	}
+	KUNIT_EXPECT_EQ(test, s.accepted, 3U);
+	KUNIT_EXPECT_EQ(test, s.full, 0U);
+	KUNIT_EXPECT_EQ(test, s.coverage, 0xffU);
+	KUNIT_EXPECT_EQ(test, s.stale, stale ? 1U : 0U);
+	KUNIT_EXPECT_EQ(test, s.completed, stale ? 1U : 3U);
+	KUNIT_EXPECT_EQ(test, s.expired, stale ? 2U : 0U);
+	KUNIT_EXPECT_EQ(test, s.cleared, 3U);
+	KUNIT_EXPECT_EQ(test, s.recovered, 16U);
+}
+
 static void spanpool_rotate(struct kunit *test)
 {
 	struct totals s;
@@ -360,6 +434,7 @@ static void spanpool_rotate(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, s.blocks, 2U);
 	KUNIT_EXPECT_EQ(test, s.orders, 16U);
 	KUNIT_EXPECT_EQ(test, s.recovered, 16U);
+	workspace_check(test, false);
 }
 
 static void spanpool_expired_ticket(struct kunit *test)
@@ -377,6 +452,7 @@ static void spanpool_expired_ticket(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, s.expired, 1U);
 	KUNIT_EXPECT_EQ(test, s.cleared, 2U);
 	KUNIT_EXPECT_EQ(test, s.recovered, 16U);
+	workspace_check(test, true);
 }
 
 static void spanpool_expire_pair(struct kunit *test)
@@ -396,6 +472,16 @@ static void spanpool_expire_pair(struct kunit *test)
 
 static void spanpool_bounds(struct kunit *test)
 {
+	struct totals denied = { .accepted = 99 };
+	s32 sentinel = -1;
+
+	KUNIT_EXPECT_EQ(test, span_workspace(0, &denied, &sentinel), -EINVAL);
+	KUNIT_EXPECT_EQ(test, denied.accepted, 99U);
+	KUNIT_EXPECT_EQ(test, sentinel, -1);
+	KUNIT_EXPECT_EQ(test, span_workspace(3, &denied, &sentinel), -EINVAL);
+	KUNIT_EXPECT_EQ(test, denied.accepted, 99U);
+	KUNIT_EXPECT_EQ(test, sentinel, -1);
+
 	KUNIT_EXPECT_EQ(test, geometry(0, 0, 1), -ERANGE);
 	KUNIT_EXPECT_EQ(test, geometry(15, 2, 1), -ERANGE);
 	KUNIT_EXPECT_EQ(test, geometry(1, 4, 2), -EINVAL);
