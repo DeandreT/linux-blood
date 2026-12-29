@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_short_view"
+    src: "."
+    caps: []
+    deps: [Dep { name: "bk", caps: [] }]
+    ffi: Ffi { symbols: ["bk_short_view_step_v1"] }
+}

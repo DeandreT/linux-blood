@@ -33,6 +33,9 @@ enum bk_file_action {
 	BK_FILE_GET_VALUE,
 	BK_FILE_SET_VALUE,
 	BK_FILE_GREET,
+#ifdef CONFIG_SAMPLE_BLOOD_FILE_SNAPSHOT_KUNIT_TEST
+	BK_FILE_SNAPSHOT,
+#endif
 };
 
 struct bk_file_grant {
@@ -72,6 +75,9 @@ static inline int bk_file_dispatch(struct bk_file_grant *grant, const struct bk_
 		break;
 	case BK_FILE_READ:
 	case BK_FILE_WRITE:
+#ifdef CONFIG_SAMPLE_BLOOD_FILE_SNAPSHOT_KUNIT_TEST
+	case BK_FILE_SNAPSHOT:
+#endif
 		if (!req->arg || req->arg > BK_FILE_MAX)
 			return -ERANGE;
 		break;

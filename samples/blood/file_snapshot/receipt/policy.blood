@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_receipt
+
+// Eight-byte records are readable; only short receipts may be retained.
+@c_fn("bk_receipt_step_v1", signal_safe: true)
+pub fn bk_receipt_step_v1(event: u64, reply: u64) -> u64 {
+    if bk.file_snapshot_event(event) {
+        if bk.pc(event) != 0u8 { return bk.file_snapshot_complete(event, reply) }
+        if reply != 0u64 { return 0u64 }
+        return bk.file_snapshot(6u8)
+    }
+    if !bk.file_event(event) { return 0u64 }
+    if bk.pc(event) != 0u8 { return bk.file_complete(event, reply) }
+    if reply != 0u64 { return 0u64 }
+    if bk.file_is_open(event) { return bk.file_open(0u16) }
+    if bk.file_is_read(event) { return bk.file_read(8u8) }
+    if bk.file_is_write(event) { return bk.file_write(8u8) }
+    bk.fail_errno(13u16)
+}
