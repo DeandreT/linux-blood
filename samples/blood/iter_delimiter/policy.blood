@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_iter_delimiter
+
+// Consume through the first vertical bar, including the separator.
+@c_fn("bk_iter_delimiter_v1", signal_safe: true)
+pub fn bk_iter_delimiter_v1(event: u64, reply: u64) -> u64 {
+    let p = bk.iter_prefix(event, reply)
+    if !p.valid() { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if p.step() == 0u8 { return p.next() }
+    if p.step() == 7u8 { return p.complete() }
+    if p.length() == 0u8 { return bk.fail_errno(61u16) }
+    if p.byte() == 124u8 { return p.accept(p.step()) }
+    if p.step() < p.length() { return p.next() }
+    if p.truncated() { return bk.fail_errno(90u16) }
+    bk.fail_errno(42u16)
+}

@@ -99,3 +99,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_SCOPED_MUTEX_KUNIT_TEST) += mutex_update/ mutex_sample
 obj-$(CONFIG_SAMPLE_BLOOD_TIMER_FOLLOWUP_KUNIT_TEST) += timer_followup/
 obj-$(CONFIG_SAMPLE_BLOOD_SYNC_CREDIT_KUNIT_TEST) += credit_urgent/ credit_idle/ sync_credit/
 obj-$(CONFIG_SAMPLE_BLOOD_REFERENCE_ARGS_KUNIT_TEST) += ref_channel/ ref_interval/ ref_args/
+obj-$(CONFIG_SAMPLE_BLOOD_ITER_PREFIX_KUNIT_TEST) += iter_delimiter/ iter_length/ iter_prefix/

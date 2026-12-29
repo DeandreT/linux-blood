@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_iter_length
+
+// One length byte followed by one to five payload bytes.
+@c_fn("bk_iter_length_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_iter_length_v1(event: u64, reply: u64) -> u64 {
+    let p = bk.iter_prefix(event, reply)
+    if !p.valid() { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if p.step() == 0u8 { return p.next() }
+    if p.step() == 7u8 { return p.complete() }
+    if p.step() != 1u8 { return 0u64 }
+    if p.length() == 0u8 { return bk.fail_errno(61u16) }
+    let n = p.byte()
+    if n == 0u8 { return bk.fail_errno(22u16) }
+    if n > 5u8 { return bk.fail_errno(90u16) }
+    if n >= p.length() { return bk.fail_errno(11u16) }
+    p.accept(n + 1u8)
+}

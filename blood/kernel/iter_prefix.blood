@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// Steps 1..6 carry a byte and the actual snapshot size. Step 7 echoes
+// a pending choice. Only the native owner can advance the caller's cursor.
+pub struct IterPrefix {
+    priv event: u64,
+    priv reply: u64,
+}
+
+pub fn iter_prefix(event: u64, reply: u64) -> IterPrefix {
+    IterPrefix { event: event, reply: reply }
+}
+
+pub fn IterPrefix.step(p: IterPrefix) -> u8 { pc(p.event) }
+pub fn IterPrefix.byte(p: IterPrefix) -> u8 { p.reply.to_u8() }
+pub fn IterPrefix.length(p: IterPrefix) -> u8 {
+    ((p.reply >> 8u64) & 7u64).to_u8()
+}
+pub fn IterPrefix.truncated(p: IterPrefix) -> bool { (p.reply & 2048u64) != 0u64 }
+
+pub fn IterPrefix.valid(p: IterPrefix) -> bool {
+    if version(p.event) != 1u8 || entry(p.event) != 0xccu8 || bus(p.event) != 0xccu8 ||
+        channel(p.event) != 0u8 || flags(p.event) != 0u8 || saved(p.event) != 0u16 { return false }
+    let step = pc(p.event)
+    if step == 0u8 { return p.reply == 0u64 }
+    if step > 7u8 || previous_role(p.reply) != 76u8 ||
+        (p.reply >> 32u64).to_u16() != 0u16 { return false }
+    let op = previous_op(p.reply)
+    if step == 7u8 && op != 0xf1u8 { return false }
+    if step != 7u8 && op != 0xf0u8 { return false }
+    let value = result(p.reply)
+    if value < 0i32 { return value >= -4095i32 }
+    if step == 7u8 { return value >= 1i32 && value <= 6i32 }
+    if value == 0i32 { return step == 1u8 }
+    let n = p.length()
+    value <= 4095i32 && step <= n && n <= 6u8 && (!p.truncated() || n == 6u8)
+}
+
+@overflow(wrap)
+pub fn IterPrefix.next(p: IterPrefix) -> u64 {
+    let i = pc(p.event)
+    if i >= 6u8 || (i != 0u8 && i >= p.length()) { return 0u64 }
+    request(0xf0u8, 76u8, i + 1u8, 0u16, i.to_u32())
+}
+
+pub fn IterPrefix.accept(p: IterPrefix, count: u8) -> u64 {
+    if count == 0u8 || count > p.length() || count > 6u8 { return 0u64 }
+    request(0xf1u8, 76u8, 7u8, 0u16, count.to_u32())
+}
+
+pub fn IterPrefix.complete(p: IterPrefix) -> u64 {
+    if pc(p.event) != 7u8 || !p.valid() || failed(p.reply) { return 0u64 }
+    finish(result(p.reply))
+}
