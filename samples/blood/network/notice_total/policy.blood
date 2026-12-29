@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_notice_total
+
+// Report the cumulative count after this batch. Never publish a wrapped total.
+@c_fn("bk_notice_total_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_notice_total_v1(event: u64, reply: u64) -> u64 {
+    if bk.pc(event) == 3u8 && !bk.failed(reply) {
+        if !bk.notice_u32_valid(event, reply) { return 0u64 }
+        let base = bk.notice_u32_input(event, reply)
+        let total = base.to_u64() + bk.channel(event).to_u64()
+        if total > 0xffffffffu64 { return bk.fail_errno(75u16) }
+        return bk.notice_u32(event, reply, 3u8, total.to_u32())
+    }
+    bk.notice_u32(event, reply, 3u8, 0u32)
+}

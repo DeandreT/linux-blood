@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_notice_mask
+
+// Select the enabled fault classes in each of four independent byte lanes.
+@c_fn("bk_notice_mask_v1", signal_safe: true)
+pub fn bk_notice_mask_v1(event: u64, reply: u64) -> u64 {
+    if bk.pc(event) == 3u8 && !bk.failed(reply) {
+        if !bk.notice_u32_valid(event, reply) { return 0u64 }
+        let bits = bk.channel(event).to_u32()
+        let both = bits | (bits << 8u32)
+        let enabled = both | (both << 16u32)
+        return bk.notice_u32(event, reply, 4u8, bk.notice_u32_input(event, reply) & enabled)
+    }
+    bk.notice_u32(event, reply, 4u8, 0u32)
+}

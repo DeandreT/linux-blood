@@ -891,4 +891,19 @@ config SAMPLE_BLOOD_RECORD_EXCHANGE_KUNIT_TEST
 	  Exchange a pending record with a private vector slot. Both references
 	  survive the decision. No external input. If unsure, say N.
 
+config SAMPLE_BLOOD_NOTICE_U32_KUNIT_TEST
+	bool "Blood private full-width notifications (isolated UP TCG only)"
+	depends on SAMPLE_BLOOD_NETLINK_KUNIT_TEST && BLOOD_TCG_FIXTURES
+	depends on SAMPLES && BLOOD=y && KUNIT=y && NET && NAMESPACES && NET_NS
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_DYNAMIC && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !NETDEVICES && !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY && !FW_LOADER
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Report private totals and masks through the existing notification
+	  owner and its sole kernel receiver. No NIC or user client.
+
 endif # BLOOD

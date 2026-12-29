@@ -415,6 +415,11 @@ static void link_rollback(struct kunit *test)
 #include "report.h"
 #endif
 
+#ifdef CONFIG_SAMPLE_BLOOD_NOTICE_U32_KUNIT_TEST
+#include "wide.h"
+#include "wide_test.h"
+#endif
+
 static struct kunit_case network_cases[] = {
 	KUNIT_CASE(network_disabled),
 #ifdef CONFIG_SAMPLE_BLOOD_NETLINK_KUNIT_TEST
@@ -435,6 +440,15 @@ static struct kunit_case network_cases[] = {
 	KUNIT_CASE(report_states),
 	KUNIT_CASE(report_gates),
 	KUNIT_CASE(report_errors),
+#endif
+#ifdef CONFIG_SAMPLE_BLOOD_NOTICE_U32_KUNIT_TEST
+	KUNIT_CASE(wide_totals),
+	KUNIT_CASE(wide_masks),
+	KUNIT_CASE(wide_authority),
+	KUNIT_CASE(wide_failures),
+	KUNIT_CASE(wide_protocol),
+	KUNIT_CASE(wide_consumption),
+	KUNIT_CASE(wide_wire),
 #endif
 	{}
 };
