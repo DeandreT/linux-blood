@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_mailbox
+
+priv enum Readiness { Quiet, Readable, Alert, HungUp }
+
+// A pending message in the A5 alert class also signals priority.
+// The native owner supplies zero data for empty and retired slots.
+@c_fn("bk_mail_ready", signal_safe: true)
+pub fn bk_mail_ready(state: u32, word: u32) -> u32 {
+    if state > 2u32 || (state != 1u32 && word != 0u32) { return 4u32 }
+    let ready: Readiness = if state == 2u32 {
+        Readiness.HungUp
+    } else if state == 0u32 {
+        Readiness.Quiet
+    } else if (word >> 24u32) == 0xa5u32 {
+        Readiness.Alert
+    } else {
+        Readiness.Readable
+    }
+    match ready {
+        .Quiet => 0u32,
+        .Readable => 1u32,
+        .Alert => 2u32,
+        .HungUp => 3u32,
+    }
+}

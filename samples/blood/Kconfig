@@ -626,4 +626,16 @@ config SAMPLE_BLOOD_FILE_EXACT_KUNIT_TEST
 	  Exercise private RAM iterators and per-open record replacement.
 	  No device registration, descriptor or userspace access.
 
+config SAMPLE_BLOOD_POLL_KUNIT_TEST
+	bool "Blood anonymous mailbox readiness (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !ACPI && !NET && !IOMMU_SUPPORT
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Check poll registration, readable wakes and POLLFREE on a private
+	  anonymous file. No installed descriptor. Isolated headless TCG only.
+
 endif # BLOOD
