@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+Package {
+    name: "blood_ref_interval"
+    src: "."
+    caps: []
+    deps: [Dep { name: "bk", caps: [] }]
+    ffi: Ffi { symbols: ["bk_ref_interval_v1"] }
+}

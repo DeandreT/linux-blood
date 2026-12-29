@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_ref_channel
+
+// A single logical channel in the range 0..31.
+@c_fn("bk_ref_channel_v1", signal_safe: true)
+pub fn bk_ref_channel_v1(event: u64, reply: u64) -> u64 {
+    let c = bk.ref_args_call(event, reply)
+    if !c.valid() { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if c.step() == 0u8 { return bk.ref_args_count() }
+    if c.step() == 1u8 {
+        if c.value() == 0u16 { return bk.fail_errno(61u16) }
+        if c.value() != 1u16 { return bk.fail_errno(22u16) }
+        return bk.ref_arg_at(0u8, 0u16)
+    }
+    if c.step() != 2u8 { return 0u64 }
+    if c.value() > 31u16 { return bk.fail_errno(34u16) }
+    bk.finish(c.value().to_i32())
+}

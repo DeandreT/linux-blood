@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// One immutable reference. PC 1 reports count; PCs 2 and 3 report cells.
+pub struct RefArgsCall {
+    priv event: u64,
+    priv reply: u64,
+}
+
+pub fn ref_args_call(event: u64, reply: u64) -> RefArgsCall {
+    RefArgsCall { event: event, reply: reply }
+}
+
+pub fn RefArgsCall.valid(c: RefArgsCall) -> bool {
+    if version(c.event) != 1u8 || entry(c.event) != 0xcbu8 || bus(c.event) != 0xcbu8 ||
+        channel(c.event) != 0u8 || flags(c.event) != 0u8 { return false }
+    let step = pc(c.event)
+    if step > 3u8 || (step != 3u8 && saved(c.event) != 0u16) { return false }
+    if step == 0u8 { return c.reply == 0u64 }
+    if previous_role(c.reply) != 75u8 || (c.reply >> 32u64).to_u16() != 0u16 ||
+        result(c.reply) < -4095i32 { return false }
+    if step == 1u8 { return previous_op(c.reply) == 0xf0u8 && result(c.reply) <= 2i32 }
+    previous_op(c.reply) == 0xf1u8 && result(c.reply) <= 65535i32
+}
+
+pub fn RefArgsCall.step(c: RefArgsCall) -> u8 { pc(c.event) }
+pub fn RefArgsCall.value(c: RefArgsCall) -> u16 { c.reply.to_u16() }
+pub fn RefArgsCall.first(c: RefArgsCall) -> u16 { saved(c.event) }
+
+pub fn ref_args_count() -> u64 { request(0xf0u8, 75u8, 1u8, 0u16, 0u32) }
+
+// The second read carries the first validated cell, never a node handle.
+pub fn ref_arg_at(index: u8, first: u16) -> u64 {
+    if index == 0u8 && first == 0u16 { return request(0xf1u8, 75u8, 2u8, 0u16, 0u32) }
+    if index == 1u8 { return request(0xf1u8, 75u8, 3u8, first, 1u32) }
+    0u64
+}

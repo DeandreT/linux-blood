@@ -805,4 +805,18 @@ config SAMPLE_BLOOD_SYNC_CREDIT_KUNIT_TEST
 	  Exercise two consumers of a private counter in an isolated UP
 	  software TCG guest. Reuse the synchronization suite's queue signals.
 
+config SAMPLE_BLOOD_REFERENCE_ARGS_KUNIT_TEST
+	bool "Blood private software-node reference arguments"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY
+	depends on !NET && !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Read a private reference snapshot in an isolated UP software TCG
+	  guest. No device attachment or matching. If unsure, say N.
+
 endif # BLOOD
