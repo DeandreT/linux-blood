@@ -638,4 +638,16 @@ config SAMPLE_BLOOD_POLL_KUNIT_TEST
 	  Check poll registration, readable wakes and POLLFREE on a private
 	  anonymous file. No installed descriptor. Isolated headless TCG only.
 
+config SAMPLE_BLOOD_DEFERRED_KUNIT_TEST
+	bool "Blood deferred RAM records (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && PREEMPT_COUNT && !SMP && !PREEMPT_RT
+	depends on !MODULES && !PCI && !ACPI && !NET && !IOMMU_SUPPORT
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !COMPILE_TEST
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Join a delayed RAM record with a producer's replenishment target.
+	  Exercise cancellation in an isolated offline software TCG guest.
+
 endif # BLOOD

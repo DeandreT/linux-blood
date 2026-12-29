@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_stock
+
+// Counts fit a 16-bit bin. Zero rejects the pair; valid quantities
+// are biased by one so a successful no-order result is distinct.
+@c_fn("bk_stock_order", signal_safe: true)
+@overflow(wrap)
+pub fn bk_stock_order(stock: u32, target: u32) -> u32 {
+    if stock > 65535u32 || target > 65535u32 { return 0u32 }
+    if stock >= target { return 1u32 }
+    (target - stock) + 1u32
+}
