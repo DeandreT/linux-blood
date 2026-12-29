@@ -650,4 +650,19 @@ config SAMPLE_BLOOD_DEFERRED_KUNIT_TEST
 	  Join a delayed RAM record with a producer's replenishment target.
 	  Exercise cancellation in an isolated offline software TCG guest.
 
+config SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST
+	bool "Blood live SRCU route replacement (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES && X86_64
+	depends on !SMP && PREEMPT && PREEMPT_COUNT && !PREEMPT_DYNAMIC && !PREEMPT_RT
+	depends on PREEMPT_RCU && TREE_RCU && TREE_SRCU
+	depends on !MODULES && !PCI && !NET && !ACPI && !DEBUG_FS
+	depends on !KUNIT_ALL_TESTS && !COMPILE_TEST && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_AUTORUN_ENABLED && !SYSFS && !IOMMU_SUPPORT
+	depends on !SAMPLE_BLOOD_RCU_SERIAL_KUNIT_TEST && !SAMPLE_BLOOD_RCU_VIEW_KUNIT_TEST
+	depends on !SAMPLE_BLOOD_SRCU_OVERLAP_KUNIT_TEST
+	default n
+	help
+	  Replace a private route while an SRCU reader retains the old value.
+	  Only for isolated offline single-CPU software TCG guests.
+
 endif # BLOOD
