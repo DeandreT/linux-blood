@@ -847,4 +847,19 @@ config SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST
 	  Offer one private range, then relocate or abandon a conflict.
 	  For isolated UP software TCG fixtures only. If unsure, say N.
 
+config SAMPLE_BLOOD_MATCH_PROFILE_KUNIT_TEST
+	bool "Blood detached platform match profiles (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_DYNAMIC && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on OF && !OF_DYNAMIC && !OF_OVERLAY && !OF_UNITTEST && !OF_KUNIT_TEST
+	depends on !PCI && !ACPI && !NET && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE && !FW_LOADER
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Select a bounded configuration from a private unregistered
+	  platform device and a detached OF node. Offline software TCG only.
+
 endif # BLOOD

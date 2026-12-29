@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace bk
+
+// The matched table supplies both the profile tag and its maximum.
+pub struct MatchProfile {
+    priv event: u64,
+    priv reply: u64,
+}
+
+pub fn match_profile(event: u64, reply: u64) -> MatchProfile {
+    MatchProfile { event: event, reply: reply }
+}
+
+pub fn MatchProfile.start(p: MatchProfile) -> bool { pc(p.event) == 0u8 }
+pub fn MatchProfile.compact(p: MatchProfile) -> bool { p.reply.to_u8() == 1u8 }
+pub fn MatchProfile.low(p: MatchProfile) -> u8 { (p.reply >> 8u64).to_u8() }
+pub fn MatchProfile.high(p: MatchProfile) -> u8 { (p.reply >> 16u64).to_u8() }
+pub fn MatchProfile.ceiling(p: MatchProfile) -> u8 { (p.reply >> 24u64).to_u8() }
+
+pub fn MatchProfile.valid(p: MatchProfile) -> bool {
+    if version(p.event) != 1u8 || entry(p.event) != 0xcdu8 || bus(p.event) != 0xcdu8 ||
+        channel(p.event) != 0u8 || flags(p.event) != 0u8 || saved(p.event) != 0u16 {
+        return false
+    }
+    if p.start() { return p.reply == 0u64 }
+    if pc(p.event) != 1u8 || (p.reply >> 32u64) != 0xf04d0000u64 { return false }
+    if failed(p.reply) { return result(p.reply) >= -4095i32 }
+    (p.compact() && p.ceiling() == 24u8) ||
+        (p.reply.to_u8() == 2u8 && p.ceiling() == 48u8)
+}
+
+pub fn read_match_profile() -> u64 { request(0xf0u8, 77u8, 1u8, 0u16, 0u32) }

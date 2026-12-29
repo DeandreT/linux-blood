@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_profile_window
+
+// Require the entire window to fit, then retain its initial level.
+@c_fn("bk_profile_window_v1", signal_safe: true)
+pub fn bk_profile_window_v1(event: u64, reply: u64) -> u64 {
+    let p = bk.match_profile(event, reply)
+    if !p.valid() { return 0u64 }
+    if p.start() { return bk.read_match_profile() }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if p.low() == 0u8 || p.low() >= p.high() { return bk.fail_errno(22u16) }
+    if p.high() > p.ceiling() { return bk.fail_errno(34u16) }
+    bk.finish(p.low().to_i32())
+}

@@ -101,3 +101,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_SYNC_CREDIT_KUNIT_TEST) += credit_urgent/ credit_idle/
 obj-$(CONFIG_SAMPLE_BLOOD_REFERENCE_ARGS_KUNIT_TEST) += ref_channel/ ref_interval/ ref_args/
 obj-$(CONFIG_SAMPLE_BLOOD_ITER_PREFIX_KUNIT_TEST) += iter_delimiter/ iter_length/ iter_prefix/
 obj-$(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST) += maple_relocate/ maple_decline/ maple_offer/
+obj-$(CONFIG_SAMPLE_BLOOD_MATCH_PROFILE_KUNIT_TEST) += profile_rate/ profile_window/ match_profile/
