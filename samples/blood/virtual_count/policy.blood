@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_virtual_count
+
+// Each initialized, nonzero byte contributes one, regardless of its value.
+@c_fn("bk_virtual_count_v1", signal_safe: true)
+@overflow(wrap)
+pub fn bk_virtual_count_v1(event: u64, reply: u64) -> u64 {
+    if !bk.virtual_scan_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let phase = bk.pc(event)
+    if phase == 0u8 { return bk.virtual_scan_begin() }
+    if phase == 1u8 { return bk.virtual_scan_next(0u16) }
+    if phase == 2u8 {
+        let total = bk.saved(event).to_u32() + bk.virtual_scan_used(reply).to_u32()
+        if total > 65535u32 { return bk.fail_errno(75u16) }
+        if bk.virtual_scan_more(reply) { return bk.virtual_scan_next(total.to_u16()) }
+        return bk.virtual_scan_release(total.to_u16())
+    }
+    bk.finish(bk.saved(event).to_i32())
+}

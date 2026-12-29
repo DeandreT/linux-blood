@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_virtual_blank
+
+// A record can be skipped only if every fragment was empty.
+@c_fn("bk_virtual_blank_v1", signal_safe: true)
+pub fn bk_virtual_blank_v1(event: u64, reply: u64) -> u64 {
+    if !bk.virtual_scan_event(event, reply) { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let phase = bk.pc(event)
+    if phase == 0u8 { return bk.virtual_scan_begin() }
+    if phase == 1u8 { return bk.virtual_scan_next(0u16) }
+    if phase == 2u8 {
+        let occupied = bk.saved(event) != 0u16 || bk.virtual_scan_used(reply) != 0u16
+        let seen = if occupied { 1u16 } else { 0u16 }
+        if bk.virtual_scan_more(reply) { return bk.virtual_scan_next(seen) }
+        let blank = if occupied { 0u16 } else { 1u16 }
+        return bk.virtual_scan_release(blank)
+    }
+    bk.finish(bk.saved(event).to_i32())
+}
