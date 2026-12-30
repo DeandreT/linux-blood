@@ -108,3 +108,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST) += maple_relocate/ maple_decli
 obj-$(CONFIG_SAMPLE_BLOOD_MATCH_PROFILE_KUNIT_TEST) += profile_rate/ profile_window/ match_profile/
 obj-$(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST) += rb_expiry/ rb_depleted/ rb_prune/
 obj-$(CONFIG_SAMPLE_BLOOD_RECORD_EXCHANGE_KUNIT_TEST) += rv_priority/ rv_correction/
+obj-$(CONFIG_SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST) += rv_pending/

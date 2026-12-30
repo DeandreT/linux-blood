@@ -951,6 +951,21 @@ config SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST
 	  Prune private RAM records using a transaction-local tree cursor.
 	  No external input. If unsure, say N.
 
+config SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST
+	bool "Blood pending ordered record insertion (isolated UP TCG only)"
+	depends on SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_DYNAMIC && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !OF && !IOMMU_SUPPORT && !DMADEVICES
+	depends on !USB_SUPPORT && !DRM && !FB && !GPU_BUDDY && !FW_LOADER
+	depends on !NET && !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_DEFAULT_ENABLED && !KUNIT_AUTORUN_ENABLED
+	default n
+	help
+	  Recover the original pending window sample after failed growth.
+	  Run a checked Blood policy and insert under the private owner lock.
+
 config SAMPLE_BLOOD_RECORD_EXCHANGE_KUNIT_TEST
 	bool "Blood recoverable owned record exchange (isolated UP TCG only)"
 	depends on SAMPLE_BLOOD_RECORD_VECTOR_KUNIT_TEST
