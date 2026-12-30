@@ -522,6 +522,10 @@ static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
 			return -ENOENT;
 		list_splice_tail_init(&s->pending, &s->main);
 		return 0;
+	case BK_LIST_POP_BACK:
+		/* Only the active main queue participates, never the staging list. */
+		r = list_last_entry_or_null(&s->main, struct bk_record, link);
+		return bk_erase(owner, r);
 	case BK_UNLINK:
 		if (arg || owner->kind != BK_LIST)
 			return -EPROTO;
@@ -582,7 +586,10 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 	struct bk_store *s;
 
 	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
-				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE)) ||
+				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE |
+				   BK_COLLECTION_LIST_TAIL)) ||
+	    ((rights & BK_COLLECTION_LIST_TAIL) &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST) || owner->kind != BK_LIST)) ||
 	    ((rights & BK_COLLECTION_RB_PRUNE) &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST) || owner->kind != BK_RBTREE)) ||
 	    ((rights & BK_COLLECTION_BITMAP_RUN) && owner->kind != BK_BITMAP) ||
@@ -637,7 +644,11 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	}
 	if (req->op != owner->kind || req->role != BK_COLLECTION_ROLE ||
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
-	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN && cmd != BK_RB_ERASE_ADVANCE) ||
+	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN &&
+				cmd != BK_RB_ERASE_ADVANCE && cmd != BK_LIST_POP_BACK) ||
+	    (cmd == BK_LIST_POP_BACK &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST) ||
+	      owner->kind != BK_LIST || req->arg)) ||
 	    req->arg > 0xffffff ||
 	    (cmd == BK_RB_ERASE_ADVANCE &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_RB_PRUNE_KUNIT_TEST) ||

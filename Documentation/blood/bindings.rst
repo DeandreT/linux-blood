@@ -348,3 +348,20 @@ Drop the mutex before joining.  The fixture releases its test barrier
 between sealing and joining.  Read the final status and published pair
 after the join.  Keep storage alive until close returns and all producers
 have stopped accessing it.
+
+Remove the newest queued record
+===============================
+
+With ``SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST`` enabled, give a ``BK_LIST``
+runner ``BK_COLLECTION_LIST_TAIL`` explicitly. Even ``BK_COLLECTION_ALL``
+excludes it. See ``samples/blood/list_tail/policy.blood``. In sleepable
+context, use ``bk.list_pop_back(1u8)`` at step zero, then read
+``bk.collection_key(reply)`` and ``bk.collection_value(reply)`` before
+Finish. No key or walk is required. An empty main list returns ``-ENOENT``.
+Staged records become eligible only after splice. A pop clears the cursor;
+seek again before Next or Unlink.
+
+The mutex protects a temporary copy. Tail selection takes constant time;
+copying still allocates and can fail with ``-ENOMEM``. Only a successful
+Finish with no staged records commits. On error the original queue and
+output survive. C releases the removed copy; Blood receives only scalars.
