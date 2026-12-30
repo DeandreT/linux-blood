@@ -740,6 +740,17 @@ config SAMPLE_BLOOD_DEFERRED_KUNIT_TEST
 	  Join a delayed RAM record with a producer's replenishment target.
 	  Exercise cancellation in an isolated offline software TCG guest.
 
+config SAMPLE_BLOOD_DEFERRED_UPDATE_KUNIT_TEST
+	bool "Blood coalesced stock updates (isolated UP TCG only)"
+	depends on SAMPLE_BLOOD_DEFERRED_KUNIT_TEST && MMU && HYPERVISOR_GUEST
+	depends on !OF && !USB_SUPPORT && !DMADEVICES && !FW_LOADER
+	depends on !DRM && !FB && !GPU_BUDDY && !KUNIT_DEFAULT_ENABLED
+	default n
+	help
+	  Replace complete stock and target pairs on one delayed work item.
+	  Exercise synchronous flush and discard using the existing stock
+	  policy in a private RAM fixture.
+
 config SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST
 	bool "Blood live SRCU route replacement (isolated UP TCG only)"
 	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES && X86_64
