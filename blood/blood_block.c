@@ -39,8 +39,14 @@ struct bk_block {
 	int id;
 	unsigned int sectors, nr;
 	bool admission_stopped, closing;
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+	bool restrict_copy;
+#endif
 	u8 *ram;
 };
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+extern u64 bk_block_copy_v1(u64 direction, u64 stopped);
+#endif
 
 int bk_block_dispatch(struct bk_block_call *ctx, const struct bk_call *call,
 		      const struct bk_request *req)
@@ -216,6 +222,18 @@ static int bk_finish_batch(struct bk_block *b, bool abort, int status)
 		if (abort)
 			b->stats.aborted++;
 		spin_unlock_irqrestore(&b->lock, flags);
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+		/* The synchronous poll holds gate through claim, copy and end.
+		 * Never consult the leaf for abort or a failed commit/poll.
+		 */
+		if (!failed && b->restrict_copy) {
+			b->stats.copy_checks++;
+			if (bk_block_copy_v1(s->io.write, b->admission_stopped) != 1) {
+				b->stats.copy_denials++;
+				failed = true;
+			}
+		}
+#endif
 		if (!failed) {
 			u8 *ram = b->ram + s->io.sector * SECTOR_SIZE;
 			void *page = page_address(s->page);
@@ -338,6 +356,26 @@ free_owner:
 	kfree(b);
 	return ERR_PTR(ret);
 }
+
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+struct bk_block *bk_block_create_restricted(const struct blk_mq_ops *ops,
+					    unsigned int sectors, unsigned int depth)
+{
+	struct bk_block *b = bk_block_create(ops, sectors, depth, BK_BLOCK_NORMAL, NULL);
+
+	if (!IS_ERR(b))
+		b->restrict_copy = true;
+	return b;
+}
+
+/* Serialized test observation after reap, before close. No RAM pointer escapes. */
+bool bk_block_ram_matches(struct bk_block *b, const u8 *expected, size_t bytes)
+{
+	guard(mutex)(&b->gate);
+	return b->disk && !b->nr && bytes == b->sectors * SECTOR_SIZE &&
+	       !memcmp(b->ram, expected, bytes);
+}
+#endif
 
 static void bk_drop_slots(struct bk_block *b)
 {

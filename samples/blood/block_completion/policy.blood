@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_block_completion
+
+// Once admission stops, finish reads but leave RAM unchanged.
+@c_fn("bk_block_copy_v1", signal_safe: true)
+pub fn bk_block_copy_v1(direction: u64, stopped: u64) -> u64 {
+    if direction > 1u64 || stopped > 1u64 { return 0u64 }
+    if direction == 1u64 && stopped == 1u64 { return 0u64 }
+    1u64
+}

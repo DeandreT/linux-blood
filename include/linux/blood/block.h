@@ -34,6 +34,9 @@ struct bk_block_stats {
 	unsigned int queues, starts, rejected, last_commits, fallback_commits;
 	unsigned int polls, completed, aborted, ends, removed;
 	unsigned int drain_nr, drain_ends[BK_BLOCK_BATCH];
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+	unsigned int copy_checks, copy_denials;
+#endif
 };
 
 enum bk_block_fault {
@@ -73,6 +76,11 @@ blk_status_t bk_block_queue(struct blk_mq_hw_ctx *hctx, struct request *rq,
 			    int status, u8 decision);
 void bk_block_commit(struct blk_mq_hw_ctx *hctx, bool fallback, int status);
 int bk_block_complete(struct blk_mq_hw_ctx *hctx, int status);
+#ifdef CONFIG_SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+struct bk_block *bk_block_create_restricted(const struct blk_mq_ops *ops,
+					    unsigned int sectors, unsigned int depth);
+bool bk_block_ram_matches(struct bk_block *b, const u8 *expected, size_t bytes);
+#endif
 void bk_block_map_queues(struct blk_mq_tag_set *set);
 
 #define BK_DEFINE_BLOCK_SERVICE(name, policy)					\

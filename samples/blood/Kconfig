@@ -448,6 +448,15 @@ config SAMPLE_BLOOD_BLOCK_ADMISSION_KUNIT_TEST
 	  Stop new submissions from a worker while a private read awaits poll.
 	  Only for isolated offline software TCG guests. If unsure, say N.
 
+config SAMPLE_BLOOD_BLOCK_COMPLETION_KUNIT_TEST
+	bool "Blood RAM block completion restriction after admission stop"
+	depends on SAMPLE_BLOOD_BLOCK_ADMISSION_KUNIT_TEST
+	default n
+	help
+	  Compare running and stopped mixed batches on private RAM. Only the
+	  opted-in owner asks Blood before copying an otherwise successful
+	  request. For isolated offline x86-64 UP software TCG fixtures only.
+
 config SAMPLE_BLOOD_NETWORK_KUNIT_TEST
 	bool "Blood isolated notification and virtual PHY tests"
 	depends on SAMPLES && BLOOD_TCG_FIXTURES && KUNIT=y && !MODULES
