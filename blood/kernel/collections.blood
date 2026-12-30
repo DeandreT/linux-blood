@@ -71,6 +71,10 @@ pub fn list_splice(resume: u8) -> u64 {
 pub fn list_pop_back(resume: u8) -> u64 {
     collection_op(0xf1u8, 19u16, 0u8, 0u8, resume)
 }
+// Requeue an existing main-list item without replacing its record.
+pub fn list_move_back(key: u8, resume: u8) -> u64 {
+    collection_op(0xf1u8, 20u16, key, 0u8, resume)
+}
 pub fn list_first(resume: u8) -> u64 {
     collection_op(0xf1u8, 5u16, 0u8, 0u8, resume)
 }

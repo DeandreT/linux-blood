@@ -35,6 +35,7 @@ enum bk_collection_command {
 	/* 15..17 belong to the separate Maple offer dispatcher. */
 	BK_RB_ERASE_ADVANCE = 18,
 	BK_LIST_POP_BACK = 19,
+	BK_LIST_MOVE_BACK = 20,
 };
 
 #define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
@@ -45,9 +46,16 @@ enum bk_collection_command {
 #define BK_COLLECTION_BITMAP_RUN	BIT(BK_BITMAP_TRY_ACQUIRE_RUN)
 #define BK_COLLECTION_RB_PRUNE		BIT(BK_RB_ERASE_ADVANCE)
 #define BK_COLLECTION_LIST_TAIL		BIT(BK_LIST_POP_BACK)
+#define BK_COLLECTION_LIST_DEFER	BIT(BK_LIST_MOVE_BACK)
 #define BK_BITMAP_NO_FIT		256
 
 struct bk_collection;
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST)
+/* Test only: compare identities inside a single locked list transaction. */
+struct bk_record;
+const struct bk_record *bk_list_test_node(struct bk_collection *owner, u8 key);
+#endif
 
 /* Each instance owns a single, immutable collection kind. Sleepable context. */
 struct bk_collection *bk_collection_create(enum bk_collection_kind kind, unsigned int limit);

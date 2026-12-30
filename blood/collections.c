@@ -214,6 +214,16 @@ static struct bk_record *bk_lookup(struct bk_collection *owner, struct bk_store 
 	}
 }
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST)
+const struct bk_record *bk_list_test_node(struct bk_collection *owner, u8 key)
+{
+	lockdep_assert_held(&owner->lock);
+	if (owner->kind != BK_LIST || !owner->active)
+		return NULL;
+	return bk_list_lookup(&owner->active->main, key);
+}
+#endif
+
 /* The candidate belongs to this call until the backing index accepts it. */
 static int bk_store_record(struct bk_collection *owner, struct bk_store *s,
 			   u8 first, u8 last, u8 value, unsigned int cmd)
@@ -522,6 +532,14 @@ static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
 			return -ENOENT;
 		list_splice_tail_init(&s->pending, &s->main);
 		return 0;
+	case BK_LIST_MOVE_BACK:
+		r = bk_list_lookup(&s->main, first);
+		if (!r)
+			return -ENOENT;
+		/* Keep the ownership link and the staged queue untouched. */
+		if (!list_is_last(&r->link, &s->main))
+			list_move_tail(&r->link, &s->main);
+		return 0;
 	case BK_LIST_POP_BACK:
 		/* Only the active main queue participates, never the staging list. */
 		r = list_last_entry_or_null(&s->main, struct bk_record, link);
@@ -587,7 +605,9 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 
 	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
 				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE |
-				   BK_COLLECTION_LIST_TAIL)) ||
+				   BK_COLLECTION_LIST_TAIL | BK_COLLECTION_LIST_DEFER)) ||
+	    ((rights & BK_COLLECTION_LIST_DEFER) &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST) || owner->kind != BK_LIST)) ||
 	    ((rights & BK_COLLECTION_LIST_TAIL) &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST) || owner->kind != BK_LIST)) ||
 	    ((rights & BK_COLLECTION_RB_PRUNE) &&
@@ -645,7 +665,11 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	if (req->op != owner->kind || req->role != BK_COLLECTION_ROLE ||
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
 	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN &&
-				cmd != BK_RB_ERASE_ADVANCE && cmd != BK_LIST_POP_BACK) ||
+				cmd != BK_RB_ERASE_ADVANCE && cmd != BK_LIST_POP_BACK &&
+				cmd != BK_LIST_MOVE_BACK) ||
+	    (cmd == BK_LIST_MOVE_BACK &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST) ||
+	      owner->kind != BK_LIST || (req->arg & 0xffff))) ||
 	    (cmd == BK_LIST_POP_BACK &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST) ||
 	      owner->kind != BK_LIST || req->arg)) ||
