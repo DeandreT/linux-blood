@@ -162,6 +162,10 @@ pub fn maple_count(resume: u8) -> u64 {
 pub fn xa_insert(key: u8, value: u8, resume: u8) -> u64 {
     collection_op(0xf4u8, 1u16, key, value, resume)
 }
+// Allocate a positive descriptor. Finish with the returned ID to commit.
+pub fn xa_alloc_cyclic(value: u8, resume: u8) -> u64 {
+    collection_op(0xf4u8, 21u16, 0u8, value, resume)
+}
 pub fn xa_replace(key: u8, value: u8, resume: u8) -> u64 {
     collection_op(0xf4u8, 2u16, key, value, resume)
 }
