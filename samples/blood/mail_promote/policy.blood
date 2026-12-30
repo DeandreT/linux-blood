@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_mail_promote
+
+priv enum Decision { Retain, Promote }
+
+// Only periodic telemetry is replaceable. Other ordinary messages may
+// carry acknowledgements and must survive even an incoming alert.
+priv fn decide(pending: u8, incoming: u8) -> Decision {
+    if pending == 1u8 && incoming == 0xa5u8 { .Promote } else { .Retain }
+}
+
+@c_fn("bk_mail_promote_v1", signal_safe: true)
+pub fn bk_mail_promote_v1(event: u64, reply: u64) -> u64 {
+    if bk.version(event) != 1u8 || bk.entry(event) != 0xe9u8 || bk.bus(event) != 0xe9u8 ||
+        bk.channel(event) != 0u8 || bk.saved(event) != 0u16 || bk.flags(event) != 0u8 {
+        return 0u64
+    }
+    if bk.pc(event) == 0u8 && reply == 0u64 {
+        return bk.request(0xf0u8, 1u8, 1u8, 0u16, 0u32)
+    }
+    if bk.pc(event) != 1u8 || bk.previous_op(reply) != 0xf0u8 ||
+        bk.previous_role(reply) != 1u8 || (reply >> 16u64).to_u32() != 0u32 {
+        return 0u64
+    }
+    match decide((reply >> 8u64).to_u8(), reply.to_u8()) {
+        .Retain => bk.finish(0i32),
+        .Promote => bk.finish(1i32),
+    }
+}

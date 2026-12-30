@@ -292,3 +292,24 @@ for signed data: a temperature below zero can be a successful reading.
 bindings already decode the bus word.  Use ``bk.k_le16`` or ``bk.k_be16``
 only when assembling two separate octets.  A record prefix needs a
 little-endian payload before it can produce a word.
+
+Promoting a private mailbox alert
+=================================
+
+The poll mailbox sample keeps one unread word.  ``inbox_put`` always
+returns ``-ENOSPC`` when full.  With ``SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST``,
+the producer can explicitly call ``inbox_promote`` with separate storage
+for the displaced word.  Only consume that output on success.
+
+Edit ``decide`` in ``samples/blood/mail_promote/policy.blood`` to choose
+which ordinary classes may yield.  The sample lets an alert (class
+``0xa5``) replace periodic telemetry (``0x01``) and retains acknowledgements.
+The ABI1 reply carries only the two high bytes, pending class first.
+The owner checks for an ordinary-to-priority transition under its mutex,
+returns the old word, publishes the new one and wakes listeners once.
+
+A retired mailbox returns ``-ENODEV``, an empty one ``-EAGAIN`` and a
+retain decision ``-ENOSPC``.  An invalid decision or readiness transition
+returns ``-EPROTO``.  Failures leave the output and pending word unchanged
+and send no wake.  Keep the private file uninstalled and use only
+POLLFREE-aware listeners that never reacquire the mailbox mutex.
