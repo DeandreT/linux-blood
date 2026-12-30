@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_list_defer
+
+// The caller supplies available bytes. Inspect one sender per invocation.
+@c_fn("bk_list_defer_v1", signal_safe: true)
+pub fn bk_list_defer_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if bk.saved(event) != 0u16 || reply != 0u64 { return 0u64 }
+        return bk.list_first(1u8)
+    }
+    if (reply >> 32u64) != 0xf1130000u64 { return 0u64 }
+    if bk.pc(event) == 1u8 && bk.saved(event) == 5u16 {
+        if bk.failed(reply) { return bk.propagate(reply) }
+        if bk.collection_end(reply) { return bk.fail_errno(2u16) }
+        let key = bk.collection_key(reply)
+        if key < 0i32 || key != (reply >> 8u64).to_u8().to_i32() { return 0u64 }
+        if bk.collection_value(reply) <= bk.channel(event).to_i32() {
+            return bk.finish(0i32)
+        }
+        return bk.list_move_back(key.to_u8(), 2u8)
+    }
+    if bk.pc(event) == 2u8 && bk.saved(event) == 20u16 {
+        if bk.failed(reply) { return bk.propagate(reply) }
+        if bk.result(reply) != 0i32 { return 0u64 }
+        return bk.finish(1i32)
+    }
+    0u64
+}

@@ -365,3 +365,31 @@ The mutex protects a temporary copy. Tail selection takes constant time;
 copying still allocates and can fail with ``-ENOMEM``. Only a successful
 Finish with no staged records commits. On error the original queue and
 output survive. C releases the removed copy; Blood receives only scalars.
+
+Defer a sender that does not fit
+================================
+
+Enable ``SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST`` with the collection tests.
+The tail removal option is independent. In sleepable context, call
+``defer_head`` with a private ``BK_LIST``, available bytes as the channel,
+``BIT(BK_SEEK) | BK_COLLECTION_LIST_DEFER``, and a separate result integer.
+Keep the owner alive through all calls. The sample uses a unique byte key
+per sender and a byte value for its requested space.
+
+``samples/blood/list_defer/policy.blood`` considers just the current head.
+For a budget of 30, the queue (8,80), (2,20), (4,40) becomes (2,20),
+(4,40), (8,80). A result of 1 means the sender was deferred, even if alone.
+A result of 0 leaves a fitting head in place. An empty queue returns
+``-ENOENT``. No sender is consumed. Bound any scan by the original count
+so an entirely blocked queue cannot cycle forever. This illustrates the
+reordering in ``ipc/msg.c:ss_wakeup`` without using IPC objects or wakeups.
+
+Use ``bk.list_move_back(key, resume)`` for an already known key. Command
+20 requires its own grant. It returns zero even for the current tail.
+A missing or staged-only key returns ``-ENOENT``. Seek again before Next
+or Unlink. The move searches the active main list and relinks the same
+node without changing the ownership list, count, data or pending order.
+The transaction still copies committed records on entry. Copy failure,
+a later error or a declined transaction preserves the committed queue.
+Finish requires an empty staging list. No record identity survives as
+a caller-visible handle.
