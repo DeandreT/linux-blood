@@ -90,6 +90,7 @@ endif
 obj-$(CONFIG_SAMPLE_BLOOD_FILE_SNAPSHOT_KUNIT_TEST) += file_snapshot/
 obj-$(CONFIG_SAMPLE_BLOOD_FILE_OFFSET_KUNIT_TEST) += file_offset/
 obj-$(CONFIG_SAMPLE_BLOOD_POLL_KUNIT_TEST) += poll_mailbox/
+obj-$(CONFIG_SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST) += mail_promote/
 obj-$(CONFIG_SAMPLE_BLOOD_DEFERRED_KUNIT_TEST) += deferred_stock/
 obj-$(CONFIG_SAMPLE_BLOOD_SRCU_REPLACE_KUNIT_TEST) += view_route/ srcu_replace/
 # SPDX-License-Identifier: GPL-2.0-only

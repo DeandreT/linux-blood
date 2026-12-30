@@ -718,6 +718,16 @@ config SAMPLE_BLOOD_POLL_KUNIT_TEST
 	  Check poll registration, readable wakes and POLLFREE on a private
 	  anonymous file. No installed descriptor. Isolated headless TCG only.
 
+config SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST
+	bool "Blood explicit replacement of pending telemetry by an alert"
+	depends on SAMPLE_BLOOD_POLL_KUNIT_TEST && MMU && HYPERVISOR_GUEST
+	depends on !OF && !USB_SUPPORT && !DMADEVICES && !FW_LOADER
+	depends on !DRM && !FB && !GPU_BUDDY && !KUNIT_DEFAULT_ENABLED
+	default n
+	help
+	  Exercise a private mailbox producer that recovers the displaced
+	  word on promotion. Ordinary puts still refuse a full slot.
+
 config SAMPLE_BLOOD_DEFERRED_KUNIT_TEST
 	bool "Blood deferred RAM records (isolated UP TCG only)"
 	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES

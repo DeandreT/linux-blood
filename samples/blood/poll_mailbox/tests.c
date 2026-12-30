@@ -9,6 +9,10 @@
 
 BK_DEFINE_MAILBOX(inbox, bk_mail_ready);
 
+#ifdef CONFIG_SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST
+#include "promote.h"
+#endif
+
 /* One serial owner, a private file reference and a persistent listener.
  * The listener never retains a pointer to the shorter-lived queue.
  */
@@ -216,12 +220,115 @@ static void mail_policy_bounds(struct kunit *test)
 	expect_closed(test, 0, 0);
 }
 
+#ifdef CONFIG_SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST
+static void mail_promote_alert(struct kunit *test)
+{
+	struct mail_fixture *f = test->priv;
+	__poll_t alert = EPOLLIN | EPOLLRDNORM | EPOLLPRI;
+	u32 old = 99, word = 0;
+
+	KUNIT_ASSERT_EQ(test, mail_open(f), 0);
+	KUNIT_ASSERT_EQ(test, vfs_poll(f->file, &f->table), 0);
+	KUNIT_EXPECT_EQ(test, inbox_promote(&f->box, 0xa5000012U, &old), -EAGAIN);
+	KUNIT_EXPECT_EQ(test, old, 99U);
+	KUNIT_EXPECT_EQ(test, f->wakes, 0U);
+	KUNIT_ASSERT_EQ(test, inbox_put(&f->box, 0x01abcdefU), 0);
+	KUNIT_EXPECT_EQ(test, inbox_put(&f->box, 0xa5000012U), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, f->wakes, 1U);
+	KUNIT_EXPECT_EQ(test, f->key, EPOLLIN | EPOLLRDNORM);
+	KUNIT_ASSERT_EQ(test, inbox_promote(&f->box, 0xa5000012U, &old), 0);
+	KUNIT_EXPECT_EQ(test, old, 0x01abcdefU);
+	KUNIT_EXPECT_EQ(test, f->wakes, 2U);
+	KUNIT_EXPECT_EQ(test, f->key, alert);
+	KUNIT_EXPECT_EQ(test, vfs_poll(f->file, NULL), alert);
+	KUNIT_EXPECT_EQ(test, inbox_promote(&f->box, 0x01000000U, &old), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, old, 0x01abcdefU);
+	KUNIT_EXPECT_EQ(test, f->wakes, 2U);
+	KUNIT_ASSERT_EQ(test, bk_mail_take(&f->box, &word), 0);
+	KUNIT_EXPECT_EQ(test, word, 0xa5000012U);
+	KUNIT_EXPECT_EQ(test, vfs_poll(f->file, NULL), 0);
+	expect_closed(test, 1, 1);
+}
+
+static void mail_retain_ack(struct kunit *test)
+{
+	struct mail_fixture *f = test->priv;
+	u32 old = 99, word = 0;
+
+	KUNIT_ASSERT_EQ(test, mail_open(f), 0);
+	KUNIT_ASSERT_EQ(test, vfs_poll(f->file, &f->table), 0);
+	KUNIT_ASSERT_EQ(test, inbox_put(&f->box, 0x02abcdefU), 0);
+	KUNIT_EXPECT_EQ(test, inbox_promote(&f->box, 0xa5000012U, &old), -ENOSPC);
+	KUNIT_EXPECT_EQ(test, old, 99U);
+	KUNIT_EXPECT_EQ(test, f->wakes, 1U);
+	KUNIT_EXPECT_EQ(test, vfs_poll(f->file, NULL), EPOLLIN | EPOLLRDNORM);
+	KUNIT_ASSERT_EQ(test, bk_mail_take(&f->box, &word), 0);
+	KUNIT_EXPECT_EQ(test, word, 0x02abcdefU);
+	expect_closed(test, 1, 1);
+}
+
+static void mail_invalid_decision(struct kunit *test)
+{
+	struct mail_fixture *f = test->priv;
+	u32 old = 99, word = 0;
+	int invalid, ordinary;
+
+	KUNIT_ASSERT_EQ(test, mail_open(f), 0);
+	KUNIT_ASSERT_EQ(test, vfs_poll(f->file, &f->table), 0);
+	KUNIT_ASSERT_EQ(test, inbox_put(&f->box, 0x01000007U), 0);
+	/* Exercise the publication boundary without replacing the export. */
+	scoped_guard(mutex, &f->box.lock) {
+		invalid = mail_commit_locked(&f->box, 0xa5000012U, 2, &old);
+		ordinary = mail_commit_locked(&f->box, 0x01000008U, 1, &old);
+	}
+	KUNIT_EXPECT_EQ(test, invalid, -EPROTO);
+	KUNIT_EXPECT_EQ(test, ordinary, -EPROTO);
+	KUNIT_EXPECT_EQ(test, old, 99U);
+	KUNIT_EXPECT_EQ(test, f->wakes, 1U);
+	KUNIT_EXPECT_EQ(test, vfs_poll(f->file, NULL), EPOLLIN | EPOLLRDNORM);
+	KUNIT_ASSERT_EQ(test, bk_mail_take(&f->box, &word), 0);
+	KUNIT_EXPECT_EQ(test, word, 0x01000007U);
+	expect_closed(test, 1, 1);
+}
+
+static void mail_revoke_pending(struct kunit *test)
+{
+	struct mail_fixture *f = test->priv;
+	u32 old = 99;
+
+	KUNIT_ASSERT_EQ(test, mail_open(f), 0);
+	KUNIT_ASSERT_EQ(test, vfs_poll(f->file, &f->table), 0);
+	KUNIT_ASSERT_EQ(test, inbox_put(&f->box, 0x01000007U), 0);
+	KUNIT_ASSERT_EQ(test, inbox_promote(&f->box, 0xa5000012U, &old), 0);
+	bk_mail_revoke(&f->box);
+	KUNIT_EXPECT_EQ(test, f->free_key, EPOLLHUP | POLLFREE);
+	KUNIT_EXPECT_TRUE(test, list_empty(&f->entry.entry));
+	KUNIT_EXPECT_EQ(test, f->box.reclaimed, 1U);
+	KUNIT_EXPECT_EQ(test, f->box.released, 0U);
+	KUNIT_EXPECT_EQ(test, vfs_poll(f->file, &f->table), EPOLLHUP);
+	KUNIT_EXPECT_EQ(test, f->registrations, 1U);
+	KUNIT_EXPECT_EQ(test, inbox_promote(&f->box, 1, &old), -ENODEV);
+	KUNIT_EXPECT_EQ(test, inbox_put(&f->box, 1), -ENODEV);
+	KUNIT_EXPECT_EQ(test, bk_mail_take(&f->box, &old), -ENODEV);
+	KUNIT_EXPECT_EQ(test, old, 0x01000007U);
+	expect_closed(test, 1, 1);
+	KUNIT_EXPECT_EQ(test, f->wakes, 2U);
+	KUNIT_EXPECT_EQ(test, f->frees, 1U);
+}
+#endif
+
 static struct kunit_case mail_cases[] = {
 	KUNIT_CASE(mail_round_trip),
 	KUNIT_CASE(mail_during_registration),
 	KUNIT_CASE(mail_cleanup_attached),
 	KUNIT_CASE(mail_before_file),
 	KUNIT_CASE(mail_policy_bounds),
+#ifdef CONFIG_SAMPLE_BLOOD_MAIL_PROMOTE_KUNIT_TEST
+	KUNIT_CASE(mail_promote_alert),
+	KUNIT_CASE(mail_retain_ack),
+	KUNIT_CASE(mail_invalid_decision),
+	KUNIT_CASE(mail_revoke_pending),
+#endif
 	{}
 };
 
