@@ -36,6 +36,9 @@ enum bk_file_action {
 #ifdef CONFIG_SAMPLE_BLOOD_FILE_SNAPSHOT_KUNIT_TEST
 	BK_FILE_SNAPSHOT,
 #endif
+#ifdef CONFIG_SAMPLE_BLOOD_FILE_OFFSET_KUNIT_TEST
+	BK_FILE_OFFSET_WRITE = 8,
+#endif
 };
 
 struct bk_file_grant {
@@ -77,6 +80,9 @@ static inline int bk_file_dispatch(struct bk_file_grant *grant, const struct bk_
 	case BK_FILE_WRITE:
 #ifdef CONFIG_SAMPLE_BLOOD_FILE_SNAPSHOT_KUNIT_TEST
 	case BK_FILE_SNAPSHOT:
+#endif
+#ifdef CONFIG_SAMPLE_BLOOD_FILE_OFFSET_KUNIT_TEST
+	case BK_FILE_OFFSET_WRITE:
 #endif
 		if (!req->arg || req->arg > BK_FILE_MAX)
 			return -ERANGE;
@@ -262,6 +268,61 @@ static inline ssize_t bk_file_write_exact(struct kiocb *iocb, struct iov_iter *f
 	iocb->ki_pos = 0;
 	return size;
 }
+
+#ifdef CONFIG_SAMPLE_BLOOD_FILE_OFFSET_KUNIT_TEST
+/* Private KVEC only. The caller pins the open and owns the source cursor.
+ * Keep the length check and update together. A short staged copy changes
+ * neither cursor; available is a native test ceiling, never a grant.
+ */
+static inline ssize_t bk_file_update_kvec(struct kiocb *io, struct iov_iter *from,
+					   size_t limit, size_t available)
+{
+	struct bk_file *s = io->ki_filp->private_data;
+	struct iov_iter cursor = *from;
+	loff_t pos = io->ki_pos;
+	u8 bytes[BK_FILE_MAX];
+	size_t n;
+
+	if (pos < 0 || !limit || limit > sizeof(bytes) ||
+	    !iov_iter_is_kvec(from) || iov_iter_rw(from) != ITER_SOURCE)
+		return -EINVAL;
+	guard(mutex)(&s->lock);
+	if (pos >= s->length || !iov_iter_count(from))
+		return 0;
+	n = min3(limit, iov_iter_count(from), s->length - (size_t)pos);
+	iov_iter_truncate(&cursor, available);
+	if (copy_from_iter(bytes, n, &cursor) != n)
+		return -EFAULT;
+	memcpy(s->bytes + pos, bytes, n);
+	iov_iter_advance(from, n);
+	io->ki_pos += n;
+	return n;
+}
+
+/* Instantiate after BK_DEFINE_MISC. Leave the ordinary write_iter intact. */
+#define BK_DEFINE_FILE_OFFSET(tag)						\
+static ssize_t tag##_update(struct kiocb *io, struct iov_iter *from, size_t available) \
+{										\
+	struct file *file = io->ki_filp;					\
+	u16 write_limit, edit_limit;						\
+	int ret;								\
+										\
+	if (file->f_op != &tag##_fops)						\
+		return -EXDEV;							\
+	if (io->ki_flags & IOCB_NOWAIT)						\
+		return -EAGAIN;							\
+	ret = bk_file_admit(file, FMODE_WRITE);					\
+	if (ret)								\
+		return ret;							\
+	ret = tag##_grant(BK_FILE_WRITE, &write_limit);				\
+	if (ret)								\
+		return ret;							\
+	ret = tag##_grant(BK_FILE_OFFSET_WRITE, &edit_limit);			\
+	if (ret)								\
+		return ret;							\
+	return bk_file_update_kvec(io, from, min(write_limit, edit_limit), available); \
+}
+#endif
 
 /* Match the complete encoding, including type, direction and size. */
 static inline int bk_file_command(unsigned int cmd)
