@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_rv_pending
+
+// Only the missing middle sample of the two-record window belongs here.
+priv fn position(item: bk.RecordValue) -> u64 {
+    if item.tag != 4u8 || item.value != 60u16 { return bk.fail_errno(116u16) }
+    bk.finish(1i32)
+}
+
+@c_fn("bk_rv_pending_v1", signal_safe: true)
+pub fn bk_rv_pending_v1(event: u64, reply: u64) -> u64 {
+    if !bk.record_event(event, reply) || bk.channel(event) != 4u8 { return 0u64 }
+    if bk.pc(event) == 0u8 { return bk.record_step(event).peek() }
+    if bk.pc(event) != 1u8 || bk.previous_op(reply) != 0xffu8 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    if bk.result(reply) > 16777215i32 { return 0u64 }
+    position(bk.RecordValue { tag: (reply >> 16u64).to_u8(), value: reply.to_u16() })
+}

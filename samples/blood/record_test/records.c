@@ -3,6 +3,9 @@
 #include <linux/overflow.h>
 #include <linux/slab.h>
 #include "records.h"
+#ifdef CONFIG_SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST
+#include "pending.h"
+#endif
 
 int rv_init(struct rv_owner *v)
 {
@@ -353,3 +356,50 @@ int rv_dispatch(struct rv_scope *scope, const struct bk_call *call,
 		return -EACCES;
 	return rv_apply(scope, r->op, r->arg);
 }
+
+#ifdef CONFIG_SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST
+/* Only a validated terminal edge can grow the vector or move the offer. */
+int rvp_dispatch(struct rvp_call *tx, const struct bk_call *call,
+		 const struct bk_request *req)
+{
+	const struct rvp_grant *g = &tx->grant;
+	struct rv_owner *v = tx->owner;
+	u8 phase = tx->phase;
+	int word;
+
+	lockdep_assert_held(&v->lock);
+	tx->phase = 2;
+	if (v->closed)
+		return -ESHUTDOWN;
+	if (g->owner != v || g->rights != RVP_RIGHTS)
+		return -EACCES;
+	if (v->borrower)
+		return -EBUSY;
+	if (v->generation != g->generation)
+		return -ESTALE;
+	if (!v->offer)
+		return -ENOENT;
+	if (v->offer->id != g->id)
+		return -ESTALE;
+	if (v->generation == U16_MAX)
+		return -EOVERFLOW;
+	if (v->len != 2 || v->capacity != 2)
+		return -ERANGE;
+	if (call->entry != RV_ID || call->bus != RV_ID || call->channel != RVP_CHANNEL ||
+	    call->saved || call->pc != phase)
+		return -EPROTO;
+	word = rv_word(v->offer);
+	if (!phase) {
+		if (call->reply || !bk_match(req, RV_PEEK, RV_ROLE, 1, 0))
+			return -EPROTO;
+		tx->phase = 1;
+		return word;
+	}
+	if (phase != 1 || call->reply != ((u64)RV_PEEK << 56 | (u64)RV_ROLE << 48 | word) ||
+	    !bk_match(req, BK_OP_FINISH, 0, 0, 1))
+		return -EPROTO;
+	if (word != 0x04003c)
+		return -ESTALE;
+	return rv_insert(v, 1, true);
+}
+#endif

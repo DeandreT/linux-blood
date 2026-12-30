@@ -49,6 +49,37 @@ returns ``-EBUSY``.  Earlier operations are not rolled back.  See
 After callers finish, ``rv_close()`` drops the vector, offer and pin
 references and frees the array.  Keep the owner alive through close.
 
+Recover the missing middle sample
+=================================
+
+Enable ``SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST`` with the vector sample.
+See ``samples/blood/record_test/pending.c`` and
+``samples/blood/rv_pending/policy.blood``.  This private binding covers
+one ordered insertion between (2, 40) and (7, 90) in a full two-slot
+window.  Use sleepable context and keep the same initialized owner alive
+through every call.  Stop using grants before freeing or reinitializing it.
+
+Call ``late_sample`` once with fresh grant storage.  It runs the original
+channel 1 under the owner mutex.  On ``-ENOMEM`` check whether a grant
+was issued: allocation of the offer itself can also fail.  Only a failed
+growth with the new offer still present records the owner, generation,
+non-reused record ID and the exact peek, reserve and insert permissions.
+Keep the grant private to C and retain it unchanged across attempts.
+
+Use ``recover_sample`` with that grant and a separate result integer.
+Channel 4 asks for the pending tag and value using ``RecordStep.peek``.
+Blood checks both fields as a ``RecordValue`` and selects index 1.
+C checks the grant, reply and terminal request under one mutex before
+calling ``rv_insert`` with growth enabled.  On success the result is 1
+(the index), capacity becomes three and the generation advances once.
+The original record moves into the vector; existing pins stay valid.
+The original channel 1 still reserves four slots on its normal path.
+
+On growth failure the array, offer, generation and output stay intact.
+A changed generation or a new offer with identical contents invalidates
+the grant.  A missing offer returns ``-ENOENT`` at the same generation.
+To abandon recovery, close the owner after callers have finished.
+
 Read a published route
 ======================
 
