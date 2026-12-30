@@ -10,9 +10,17 @@ interpret the signed byte returned by the driver and report millidegrees
 Celsius.  The driver checks the request, performs the transfer and manages
 the device for the entire callback.
 
-Use dedicated test configurations and simulated devices only.  The samples
-define fixture protocols and make no claims about physical devices.
-See :doc:`building` for the offline compiler and configuration requirements.
+The version 1 request and reply ABI is internal to the kernel.  It does
+not define a userspace interface.
+
+For a first build, follow :doc:`building` through the
+``samples/blood/minimal/`` target.  Kbuild uses the offline Blood 0.0.23
+compiler and LLVM for x86-64.  Use a fresh output directory.  Building
+the sample objects does not load the module.
+
+Limit testing to an isolated, single-CPU QEMU TCG guest with simulated
+devices.  Physical hardware, PCI and SMP are outside the scope of these
+examples.
 
 Choose a policy interface
 =========================

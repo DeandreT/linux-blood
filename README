@@ -4,6 +4,14 @@ Linux kernel
 The Linux kernel is the core of any Linux operating system. It manages hardware,
 system resources, and provides the fundamental services for all other software.
 
+Experimental Blood support
+--------------------------
+
+This tree builds on the Linux v7.3.11 stable release. It adds optional
+support for kernel components that call functions written in Blood.
+CONFIG_BLOOD is off by default. See Documentation/blood/index.rst for
+the interfaces and Documentation/blood/building.rst for a test build.
+
 Quick Start
 -----------
 
