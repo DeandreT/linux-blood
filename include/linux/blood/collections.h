@@ -34,6 +34,7 @@ enum bk_collection_command {
 	BK_BITMAP_TRY_ACQUIRE_RUN,
 	/* 15..17 belong to the separate Maple offer dispatcher. */
 	BK_RB_ERASE_ADVANCE = 18,
+	BK_LIST_POP_BACK = 19,
 };
 
 #define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
@@ -43,6 +44,7 @@ enum bk_collection_command {
 
 #define BK_COLLECTION_BITMAP_RUN	BIT(BK_BITMAP_TRY_ACQUIRE_RUN)
 #define BK_COLLECTION_RB_PRUNE		BIT(BK_RB_ERASE_ADVANCE)
+#define BK_COLLECTION_LIST_TAIL		BIT(BK_LIST_POP_BACK)
 #define BK_BITMAP_NO_FIT		256
 
 struct bk_collection;

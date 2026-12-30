@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_list_tail
+
+// Channel 0 consumes the record. Channel 1 declines it after inspection.
+@c_fn("bk_list_tail_v1", signal_safe: true)
+pub fn bk_list_tail_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) || bk.channel(event) > 1u8 { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if bk.saved(event) != 0u16 || reply != 0u64 { return 0u64 }
+        return bk.list_pop_back(1u8)
+    }
+    if bk.pc(event) != 1u8 || bk.saved(event) != 19u16 ||
+        (reply >> 32u64) != 0xf1130000u64 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let key = bk.collection_key(reply)
+    if key < 0i32 || key != (reply >> 8u64).to_u8().to_i32() { return 0u64 }
+    if bk.channel(event) == 1u8 { return bk.fail_errno(125u16) }
+    bk.finish(reply.to_u16().to_i32())
+}
