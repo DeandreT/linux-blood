@@ -313,3 +313,38 @@ retain decision ``-ENOSPC``.  An invalid decision or readiness transition
 returns ``-EPROTO``.  Failures leave the output and pending word unchanged
 and send no wake.  Keep the private file uninstalled and use only
 POLLFREE-aware listeners that never reacquire the mailbox mutex.
+
+Coalescing stock updates
+========================
+
+Use ``SAMPLE_BLOOD_DEFERRED_UPDATE_KUNIT_TEST`` with the deferred stock
+sample when each submission carries both the stock and its target.
+See ``samples/blood/deferred_stock/updates.c``.  The original one-shot
+sample still takes ownership of a record and waits for a separate producer.
+
+Call ``stock_update`` from sleepable context with a complete pair and a
+delay in jiffies.  C copies both fields under one mutex.  On the same
+delayed work item, ``mod_delayed_work`` queues an idle item or moves a
+pending deadline.  Both outcomes succeed.  A zero delay requests immediate
+scheduling.  Submission acknowledges the copy; the worker decides the
+result later.
+
+An older callback that finds a later invocation pending leaves the pair
+for that invocation.  Keep the work function and queue fixed and initialize
+the item only once.  The worker consumes a pair under the mutex and calls
+``bk_stock_order`` from ``policy.blood``.  A zero reply sets ``-ERANGE``
+and preserves the previous publication.  A reply of one publishes an
+order of zero.  A rejected replacement never revives the superseded pair.
+
+One teardown owner calls ``update_close`` outside the callback.  Once
+``stock_seal`` closes admission under the mutex, submissions return
+``-ESHUTDOWN``.  Choose ``STOCK_FLUSH`` to run the last outstanding pair
+now and wait for its result.  Choose ``STOCK_DISCARD`` to invalidate an
+unconsumed pair and record ``-ECANCELED``.  This includes a callback that
+has started but has yet to claim the pair.  If the worker won the mutex
+and committed, discard cannot undo its publication.
+
+Drop the mutex before joining.  The fixture releases its test barrier
+between sealing and joining.  Read the final status and published pair
+after the join.  Keep storage alive until close returns and all producers
+have stopped accessing it.
