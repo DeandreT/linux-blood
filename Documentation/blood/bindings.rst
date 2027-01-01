@@ -393,3 +393,30 @@ The transaction still copies committed records on entry. Copy failure,
 a later error or a declined transaction preserves the committed queue.
 Finish requires an empty staging list. No record identity survives as
 a caller-visible handle.
+
+Assign a positive descriptor to a byte
+======================================
+
+Enable ``SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST`` with the collection tests.
+See ``samples/blood/xa_cyclic/policy.blood`` and ``register_byte`` in
+``samples/blood/xa_cyclic_test/tests.c``. Create a private ``BK_XARRAY``
+with a record limit from 1 to 32. Keep the owner alive while callers run,
+use sleepable context and stop all callers before destruction.
+
+Grant ``BK_COLLECTION_XA_CYCLIC`` alone. The sample passes the byte in the
+channel. At step zero ``bk.xa_alloc_cyclic(value, 1u8)`` requests insertion.
+Finish with the exact positive ID returned by that request, or decline.
+The wrapper publishes the ID only after the transaction commits. On error
+the caller's previous output, records and next search position survive.
+
+Descriptors run from 1 through the owner's limit, inclusive. Search starts
+at 1 and continues from the successor of the last assigned ID, wrapping
+and skipping occupied keys. For a limit of three, allocate 1 and 2, erase
+1, then allocate again: the result is 3. The following allocation gets 1.
+An ID may be reused after removal. It carries no generation or reference.
+
+Ordinary explicit keys still range from 0 through 255. They share the same
+record count and never advance the allocation position. A full store returns
+``-ENOSPC`` even when an explicit key outside the descriptor range occupies
+a slot. Use separate ordinary grants to look up, replace or erase records.
+The value can be any byte, including zero. No real watch or file is created.

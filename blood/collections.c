@@ -31,6 +31,9 @@ struct bk_record {
 struct bk_store {
 	struct list_head records;
 	unsigned int count;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST)
+	u8 xa_next_id;
+#endif
 	union {
 		struct {
 			unsigned long *bits;
@@ -118,6 +121,9 @@ static struct bk_store *bk_store_create(struct bk_collection *owner, unsigned in
 		break;
 	case BK_XARRAY:
 		xa_init(&s->xa);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST)
+		s->xa_next_id = 1;
+#endif
 		break;
 	}
 	return s;
@@ -330,6 +336,10 @@ static struct bk_store *bk_copy(struct bk_collection *owner)
 	dst = bk_store_create(owner, owner->kind == BK_BITMAP ? src->size : 0);
 	if (!dst)
 		return ERR_PTR(-ENOMEM);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST)
+	if (owner->kind == BK_XARRAY)
+		dst->xa_next_id = src->xa_next_id;
+#endif
 	if (owner->kind == BK_BITMAP) {
 		bitmap_copy(dst->bits, src->bits, src->size);
 		dst->count = src->count;
@@ -481,12 +491,46 @@ static int bk_maple_allocate(struct bk_collection *owner, unsigned int first, u8
 	return -ENOSPC;
 }
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST)
+/*
+ * The outer mutex covers lookup and insertion. Keep ordinary xa_init()
+ * semantics and the full explicit key space, including zero.
+ */
+static int bk_xa_alloc_cyclic(struct bk_collection *owner, u8 value)
+{
+	struct bk_store *s = owner->active;
+	unsigned int id = s->xa_next_id, i;
+	int ret;
+
+	lockdep_assert_held(&owner->lock);
+	if (s->count >= owner->limit)
+		return -ENOSPC;
+	for (i = 0; i < owner->limit; i++) {
+		unsigned int next = id == owner->limit ? 1 : id + 1;
+
+		if (!xa_load(&s->xa, id)) {
+			ret = bk_store_record(owner, s, id, id, value, BK_INSERT);
+			if (ret)
+				return ret;
+			s->xa_next_id = next;
+			return id;
+		}
+		id = next;
+	}
+	return -ENOSPC;
+}
+#endif
+
 static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
 {
 	struct bk_store *s = owner->active;
 	struct bk_record *r;
 	u8 first = arg >> 16, last = arg >> 8, value = arg;
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST)
+	if (cmd == BK_XA_ALLOC_CYCLIC)
+		return bk_xa_alloc_cyclic(owner, value);
+#endif
 	if (cmd == BK_BITMAP_TRY_ACQUIRE_RUN)
 		return value ? -EPROTO : bk_bitmap_try_acquire_run(s, first, last);
 	if (cmd == BK_MAPLE_ALLOCATE)
@@ -605,7 +649,11 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 
 	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
 				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE |
-				   BK_COLLECTION_LIST_TAIL | BK_COLLECTION_LIST_DEFER)) ||
+				   BK_COLLECTION_LIST_TAIL | BK_COLLECTION_LIST_DEFER |
+				   BK_COLLECTION_XA_CYCLIC)) ||
+	    ((rights & BK_COLLECTION_XA_CYCLIC) &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST) ||
+	      owner->kind != BK_XARRAY || rights != BK_COLLECTION_XA_CYCLIC)) ||
 	    ((rights & BK_COLLECTION_LIST_DEFER) &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST) || owner->kind != BK_LIST)) ||
 	    ((rights & BK_COLLECTION_LIST_TAIL) &&
@@ -654,6 +702,10 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	    call->pc != expected->pc || call->saved != expected->saved ||
 	    call->reply != expected->reply)
 		return -EPROTO;
+	/* Only the assigned descriptor may finish this one-operation grant. */
+	if (call->saved == BK_XA_ALLOC_CYCLIC &&
+	    !bk_match(req, BK_OP_FINISH, 0, 0, (u32)call->reply))
+		return -EPROTO;
 	if (req->op == BK_OP_FINISH) {
 		if (!call->pc || !bk_match(req, BK_OP_FINISH, 0, 0, (u16)req->arg))
 			return -EPROTO;
@@ -666,7 +718,10 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
 	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN &&
 				cmd != BK_RB_ERASE_ADVANCE && cmd != BK_LIST_POP_BACK &&
-				cmd != BK_LIST_MOVE_BACK) ||
+				cmd != BK_LIST_MOVE_BACK && cmd != BK_XA_ALLOC_CYCLIC) ||
+	    (cmd == BK_XA_ALLOC_CYCLIC &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST) ||
+	      owner->kind != BK_XARRAY || call->pc || req->arg > U8_MAX)) ||
 	    (cmd == BK_LIST_MOVE_BACK &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST) ||
 	      owner->kind != BK_LIST || (req->arg & 0xffff))) ||

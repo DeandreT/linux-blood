@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_xa_cyclic
+
+// Register the caller's byte and accept only a positive descriptor.
+@c_fn("bk_xa_cyclic_v1", signal_safe: true)
+pub fn bk_xa_cyclic_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if bk.saved(event) != 0u16 || reply != 0u64 { return 0u64 }
+        return bk.xa_alloc_cyclic(bk.channel(event), 1u8)
+    }
+    if bk.pc(event) != 1u8 || bk.saved(event) != 21u16 ||
+        (reply >> 32u64) != 0xf4130000u64 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let id = bk.result(reply)
+    if id < 1i32 || id > 32i32 { return 0u64 }
+    bk.finish(id)
+}
