@@ -45,6 +45,12 @@ pub fn bitmap_used(id: u8, resume: u8) -> u64 {
 pub fn bitmap_release(id: u8, resume: u8) -> u64 {
     collection_op(0xf0u8, 4u16, id, 0u8, resume)
 }
+// The private owner must grant this exact allocation.
+pub fn bitmap_release_run(first: u8, length: u8, resume: u8) -> u64 {
+    if length == 0u8 || first.to_u32() + length.to_u32() > 255u32 { return 0u64 }
+    request(0xf0u8, 19u8, resume, 22u16,
+        (first.to_u32() << 16u32) | (length.to_u32() << 8u32))
+}
 pub fn bitmap_resize(size: u8, resume: u8) -> u64 {
     collection_op(0xf0u8, 8u16, size, 0u8, resume)
 }

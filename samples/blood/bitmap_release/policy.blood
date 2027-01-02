@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+namespace blood_bitmap_release
+
+// Return the eight slots saved from the preferred allocation on channel 5.
+@c_fn("bk_bitmap_release_v1", signal_safe: true)
+pub fn bk_bitmap_release_v1(event: u64, reply: u64) -> u64 {
+    if !bk.collection_event(event) { return 0u64 }
+    let first = bk.channel(event)
+    if first > 247u8 { return 0u64 }
+    if bk.pc(event) == 0u8 {
+        if bk.saved(event) != 0u16 || reply != 0u64 { return 0u64 }
+        return bk.bitmap_release_run(first, 8u8, 1u8)
+    }
+    if bk.pc(event) != 1u8 || bk.saved(event) != 22u16 ||
+        (reply >> 32u64) != 0xf0130000u64 { return 0u64 }
+    if bk.failed(reply) { return bk.propagate(reply) }
+    let span = first.to_i32() * 256i32 + 8i32
+    if bk.result(reply) != span { return 0u64 }
+    bk.finish(span)
+}

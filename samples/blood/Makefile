@@ -112,3 +112,4 @@ obj-$(CONFIG_SAMPLE_BLOOD_RECORD_PENDING_KUNIT_TEST) += rv_pending/
 obj-$(CONFIG_SAMPLE_BLOOD_LIST_TAIL_KUNIT_TEST) += list_tail/ list_tail_test/
 obj-$(CONFIG_SAMPLE_BLOOD_LIST_DEFER_KUNIT_TEST) += list_defer/ list_defer_test/
 obj-$(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST) += xa_cyclic/ xa_cyclic_test/
+obj-$(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST) += bitmap_release/ bitmap_release_test/

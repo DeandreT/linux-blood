@@ -37,6 +37,7 @@ enum bk_collection_command {
 	BK_LIST_POP_BACK = 19,
 	BK_LIST_MOVE_BACK = 20,
 	BK_XA_ALLOC_CYCLIC = 21,
+	BK_BITMAP_RELEASE_RUN = 22,
 };
 
 #define BK_COLLECTION_READ	(BIT(BK_LOOKUP) | BIT(BK_SEEK) | BIT(BK_NEXT) | BIT(BK_COUNT))
@@ -49,6 +50,7 @@ enum bk_collection_command {
 #define BK_COLLECTION_LIST_TAIL		BIT(BK_LIST_POP_BACK)
 #define BK_COLLECTION_LIST_DEFER	BIT(BK_LIST_MOVE_BACK)
 #define BK_COLLECTION_XA_CYCLIC		BIT(BK_XA_ALLOC_CYCLIC)
+#define BK_COLLECTION_BITMAP_RELEASE	BIT(BK_BITMAP_RELEASE_RUN)
 #define BK_BITMAP_NO_FIT		256
 
 struct bk_collection;
@@ -66,6 +68,10 @@ void bk_collection_destroy(struct bk_collection *owner);
 
 /* Internal transaction interface for the direct, statically named runner. */
 int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock);
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+/* Trusted private owner supplies one live allocation, never a policy request. */
+int bk_bitmap_release_begin(struct bk_collection *owner, u8 first, u8 length);
+#endif
 int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *call,
 			   const struct bk_request *req);
 void bk_collection_end(struct bk_collection *owner, int status);

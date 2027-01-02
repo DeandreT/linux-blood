@@ -95,6 +95,14 @@ static void bk_bitmap_runs(struct kunit *test)
 	unsigned int i;
 	s32 value = -1;
 
+	if (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)) {
+		const struct bk_action release = { BK_BITMAP_RELEASE_RUN, 0, 8 };
+
+		KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, BK_COLLECTION_BITMAP_RELEASE,
+					       &release, 1), -EINVAL);
+		KUNIT_EXPECT_EQ(test, bk_steps(ids, BK_BITMAP, BK_COLLECTION_ALL,
+					       &release, 1), -EPROTO);
+	}
 	KUNIT_EXPECT_EQ(test, bk_slots(ids, 5, BK_COLLECTION_READ, true, &value), -EACCES);
 	KUNIT_EXPECT_EQ(test, bk_slots(ids, 5, BK_COLLECTION_ALL, true, &value), -EACCES);
 	KUNIT_EXPECT_EQ(test, bk_slots(list, 5, run, true, &value), -EINVAL);
