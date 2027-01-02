@@ -448,3 +448,24 @@ neighbors untouched and invalidates iteration. The caller retires its
 saved result and reports the returned span only after commit. On error
 the committed bitmap, count, saved result and output remain unchanged.
 Investigate inconsistent records before any further use.
+
+Replace a growable private buffer
+=================================
+
+Use ``bk.file_replace_event`` for channel 9 and request a limit of 1 to
+256 bytes with ``bk.file_replace``.  Resume with ``bk.file_replace_complete``.
+The owner in ``samples/blood/file_replace/`` requires a successful Finish
+before it changes the record.  A write larger than the grant fails with
+``-EMSGSIZE`` and leaves the old record intact.  Fixed record grants and
+offset edits cannot authorize this operation.
+
+The caller keeps the open and its separate kernel vectors alive throughout
+the call.  The owner clears the length under its mutex before reserving
+space for the whole input.  If the input exceeds capacity, reserve the
+larger of twice the capacity and the input length.  A reservation may
+reach 510 bytes; the 256-byte input limit still applies.  On growth
+failure the record stays empty and
+the position and source cursor stay put.  Otherwise the copied prefix
+becomes the entire record and the position resets to zero, even for an
+empty input or zero progress.  Only the logical length is readable.
+Closing the private open frees its storage.  No file is published.
