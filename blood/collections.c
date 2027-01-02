@@ -61,6 +61,9 @@ struct bk_collection {
 	bool finished;
 	bool closing;
 	u32 rights;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+	u8 release_length; /* Start is the native channel of this grant. */
+#endif
 	struct bk_call expected;
 #if IS_ENABLED(CONFIG_SAMPLE_BLOOD_MAPLE_OFFER_KUNIT_TEST)
 	struct bk_offer *offer;
@@ -377,6 +380,21 @@ static int bk_bitmap_try_acquire_run(struct bk_store *s, unsigned int start, uns
 	return id;
 }
 
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+static int bk_bitmap_release_run(struct bk_store *s, unsigned int first, unsigned int length)
+{
+	unsigned int end = first + length;
+
+	if (!length || end > s->size)
+		return -ERANGE;
+	if (find_next_zero_bit(s->bits, end, first) < end)
+		return -ENOENT;
+	bitmap_clear(s->bits, first, length);
+	s->count -= length;
+	return (first << 8) | length;
+}
+#endif
+
 static int bk_bitmap_op(struct bk_collection *owner, unsigned int cmd, unsigned int key)
 {
 	struct bk_store *s = owner->active;
@@ -531,6 +549,10 @@ static int bk_execute(struct bk_collection *owner, unsigned int cmd, u32 arg)
 	if (cmd == BK_XA_ALLOC_CYCLIC)
 		return bk_xa_alloc_cyclic(owner, value);
 #endif
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+	if (cmd == BK_BITMAP_RELEASE_RUN)
+		return bk_bitmap_release_run(s, first, last);
+#endif
 	if (cmd == BK_BITMAP_TRY_ACQUIRE_RUN)
 		return value ? -EPROTO : bk_bitmap_try_acquire_run(s, first, last);
 	if (cmd == BK_MAPLE_ALLOCATE)
@@ -643,14 +665,19 @@ void bk_collection_destroy(struct bk_collection *owner)
 	kfree(owner);
 }
 
-int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock)
+static int bk_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock,
+		    u8 release_length)
 {
 	struct bk_store *s;
 
 	if (!rights || (rights & ~(BK_COLLECTION_ALL | BK_COLLECTION_MAPLE_ALLOCATE |
 				   BK_COLLECTION_BITMAP_RUN | BK_COLLECTION_RB_PRUNE |
 				   BK_COLLECTION_LIST_TAIL | BK_COLLECTION_LIST_DEFER |
-				   BK_COLLECTION_XA_CYCLIC)) ||
+				   BK_COLLECTION_XA_CYCLIC | BK_COLLECTION_BITMAP_RELEASE)) ||
+	    ((rights & BK_COLLECTION_BITMAP_RELEASE) &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST) ||
+	      owner->kind != BK_BITMAP || rights != BK_COLLECTION_BITMAP_RELEASE ||
+	      !release_length)) ||
 	    ((rights & BK_COLLECTION_XA_CYCLIC) &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST) ||
 	      owner->kind != BK_XARRAY || rights != BK_COLLECTION_XA_CYCLIC)) ||
@@ -675,6 +702,10 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 		mutex_unlock(&owner->lock);
 		return -ENODEV;
 	}
+	if (release_length && (unsigned int)channel + release_length > owner->committed->size) {
+		mutex_unlock(&owner->lock);
+		return -ERANGE;
+	}
 	s = rights & ~BK_COLLECTION_READ ? bk_copy(owner) : owner->committed;
 	if (IS_ERR(s)) {
 		mutex_unlock(&owner->lock);
@@ -682,12 +713,29 @@ int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, boo
 	}
 	owner->active = s;
 	owner->rights = rights;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+	owner->release_length = release_length;
+#endif
 	owner->finished = false;
 	owner->expected = (struct bk_call) {
 		.entry = BK_COLLECTION_ENTRY, .bus = BK_COLLECTION_BUS, .channel = channel,
 	};
 	return 0;
 }
+
+int bk_collection_begin(struct bk_collection *owner, u8 channel, u32 rights, bool trylock)
+{
+	return bk_begin(owner, channel, rights, trylock, 0);
+}
+
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+int bk_bitmap_release_begin(struct bk_collection *owner, u8 first, u8 length)
+{
+	if (!length)
+		return -ERANGE;
+	return bk_begin(owner, first, BK_COLLECTION_BITMAP_RELEASE, false, length);
+}
+#endif
 
 int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *call,
 			   const struct bk_request *req)
@@ -702,8 +750,8 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	    call->pc != expected->pc || call->saved != expected->saved ||
 	    call->reply != expected->reply)
 		return -EPROTO;
-	/* Only the assigned descriptor may finish this one-operation grant. */
-	if (call->saved == BK_XA_ALLOC_CYCLIC &&
+	/* These single-operation grants require the exact result at Finish. */
+	if ((call->saved == BK_XA_ALLOC_CYCLIC || call->saved == BK_BITMAP_RELEASE_RUN) &&
 	    !bk_match(req, BK_OP_FINISH, 0, 0, (u32)call->reply))
 		return -EPROTO;
 	if (req->op == BK_OP_FINISH) {
@@ -718,7 +766,11 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 	    req->resume != call->pc + 1 || req->resume >= BK_MAX_STEPS ||
 	    cmd < BK_INSERT || (cmd > BK_BITMAP_TRY_ACQUIRE_RUN &&
 				cmd != BK_RB_ERASE_ADVANCE && cmd != BK_LIST_POP_BACK &&
-				cmd != BK_LIST_MOVE_BACK && cmd != BK_XA_ALLOC_CYCLIC) ||
+				cmd != BK_LIST_MOVE_BACK && cmd != BK_XA_ALLOC_CYCLIC &&
+				cmd != BK_BITMAP_RELEASE_RUN) ||
+	    (cmd == BK_BITMAP_RELEASE_RUN &&
+	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST) ||
+	      owner->kind != BK_BITMAP || call->pc || (req->arg & 0xff))) ||
 	    (cmd == BK_XA_ALLOC_CYCLIC &&
 	     (!IS_ENABLED(CONFIG_SAMPLE_BLOOD_XA_CYCLIC_KUNIT_TEST) ||
 	      owner->kind != BK_XARRAY || call->pc || req->arg > U8_MAX)) ||
@@ -737,6 +789,17 @@ int bk_collection_dispatch(struct bk_collection *owner, const struct bk_call *ca
 		return -EPROTO;
 	if (!(owner->rights & BIT(cmd)))
 		return -EACCES;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+	if (cmd == BK_BITMAP_RELEASE_RUN) {
+		unsigned int first = req->arg >> 16;
+		unsigned int length = (req->arg >> 8) & 0xff;
+
+		if (!length || first + length > owner->active->size)
+			return -ERANGE;
+		if (first != expected->channel || length != owner->release_length)
+			return -EACCES;
+	}
+#endif
 	if (cmd == BK_RB_ERASE_ADVANCE) {
 		struct bk_record *victim = owner->cursor;
 		int erased;
@@ -777,6 +840,9 @@ void bk_collection_end(struct bk_collection *owner, int status)
 	}
 	owner->active = NULL;
 	owner->rights = 0;
+#if IS_ENABLED(CONFIG_SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST)
+	owner->release_length = 0;
+#endif
 	mutex_unlock(&owner->lock);
 }
 

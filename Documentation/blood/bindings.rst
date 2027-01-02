@@ -420,3 +420,31 @@ record count and never advance the allocation position. A full store returns
 ``-ENOSPC`` even when an explicit key outside the descriptor range occupies
 a slot. Use separate ordinary grants to look up, replace or erase records.
 The value can be any byte, including zero. No real watch or file is created.
+
+Return a saved bitmap allocation
+================================
+
+``SAMPLE_BLOOD_BITMAP_RELEASE_KUNIT_TEST`` enables the private example in
+``samples/blood/bitmap_release_test/tests.c``. Keep one bitmap per caller.
+Serialize its use from allocation through return, in sleepable context.
+Keep the owner alive until all calls finish. Only the trusted caller knows
+which allocation is still live. Set bits cannot establish ownership.
+
+``take_run`` saves the committed result from ``collection_slots`` channel
+5: ``first * 256 + length``. ``give_back_eight`` accepts the eight-slot
+result only. Use ordinary single-ID erase for a one-slot fallback. Never
+reuse a saved result after the allocation has been returned or reassigned.
+
+``bk_bitmap_release_begin`` binds the saved start and length to a single
+transaction. The ordinary begin function cannot grant this command. The
+sample puts the start in the event channel and calls
+``bk.bitmap_release_run(first, 8u8, 1u8)``. The backend requires zero in
+the low argument byte and validates the entire nonempty half-open interval
+against the current bitmap size before clearing anything. A different
+in-bounds span fails with ``-EACCES``. A hole returns ``-ENOENT``.
+
+Finish with the exact packed span. Success removes that many IDs, leaves
+neighbors untouched and invalidates iteration. The caller retires its
+saved result and reports the returned span only after commit. On error
+the committed bitmap, count, saved result and output remain unchanged.
+Investigate inconsistent records before any further use.
