@@ -351,19 +351,29 @@ static inline int bk_file_scalar(struct bk_file *state, int action, u32 *value)
 	return 0;
 }
 
+/* After GET authorization, snapshot under the scalar lock. The destination
+ * sees only a local word, after unlock. Bind a direct copy at each use.
+ */
+#define __BK_FILE_GET(state, dst, copy_out) ({					\
+	u32 __bk_snapshot;							\
+	int __bk_ret = bk_file_scalar(state, BK_FILE_GET_VALUE, &__bk_snapshot);	\
+										\
+	if (!__bk_ret && copy_out(dst, &__bk_snapshot, sizeof(__bk_snapshot)))	\
+		__bk_ret = -EFAULT;						\
+	__bk_ret;								\
+})
+
 static inline long bk_file_user_ioctl(struct bk_file *state, int action, void __user *arg)
 {
 	u32 value = 0;
-	int ret;
 
 	if (action == BK_FILE_GREET)
 		return 0;
+	if (action == BK_FILE_GET_VALUE)
+		return __BK_FILE_GET(state, arg, copy_to_user);
 	if (action == BK_FILE_SET_VALUE && copy_from_user(&value, arg, sizeof(value)))
 		return -EFAULT;
-	ret = bk_file_scalar(state, action, &value);
-	if (!ret && action == BK_FILE_GET_VALUE && copy_to_user(arg, &value, sizeof(value)))
-		return -EFAULT;
-	return ret;
+	return bk_file_scalar(state, action, &value);
 }
 
 #ifdef CONFIG_COMPAT
