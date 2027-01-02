@@ -782,6 +782,21 @@ config SAMPLE_BLOOD_FILE_REPLACE_KUNIT_TEST
 	  growth, short copies and allocation failure without registering
 	  a device or accepting user addresses.
 
+config SAMPLE_BLOOD_FILE_GET_KUNIT_TEST
+	bool "Blood scalar GET copy-out (isolated UP TCG only)"
+	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES
+	depends on X86_64 && MMU && HYPERVISOR_GUEST && PREEMPT_COUNT
+	depends on !SMP && !PREEMPT_RT && !MODULES && !COMPILE_TEST
+	depends on !PCI && !ACPI && !NET && !IOMMU_SUPPORT && !OF
+	depends on !USB_SUPPORT && !DMADEVICES && !DRM && !FB && !GPU_BUDDY
+	depends on !SYSFS && !DEBUG_FS && !DEBUG_KOBJECT_RELEASE
+	depends on !KUNIT_ALL_TESTS && !KUNIT_AUTORUN_ENABLED && !KUNIT_DEFAULT_ENABLED
+	depends on !SAMPLE_BLOOD_FILES_KUNIT_TEST && !SAMPLE_BLOOD_PAGES_KUNIT_TEST
+	default n
+	help
+	  Check scalar snapshots and unlocked delivery to private RAM with
+	  the record and receipt policies. No registration or user addresses.
+
 config SAMPLE_BLOOD_POLL_KUNIT_TEST
 	bool "Blood anonymous mailbox readiness (isolated UP TCG only)"
 	depends on SAMPLES && BLOOD=y && KUNIT=y && BLOOD_TCG_FIXTURES

@@ -469,3 +469,19 @@ the position and source cursor stay put.  Otherwise the copied prefix
 becomes the entire record and the position resets to zero, even for an
 empty input or zero progress.  Only the logical length is readable.
 Closing the private open frees its storage.  No file is published.
+
+Deliver a scalar GET snapshot
+=============================
+
+Use ``bk.file_get()`` on the existing GET channel.  The file binding
+checks the complete command, open state, read mode and policy grant
+before reading the scalar.  Keep the file alive for the whole operation.
+The native owner takes a four-byte snapshot under the per-open mutex.
+It releases the mutex before copying the local word to the destination.
+A later SET can therefore finish during delivery without changing the
+snapshot.  The next GET observes the updated value.
+
+``__BK_FILE_GET`` binds the copy directly at the call site.  A nonzero
+residual returns ``-EFAULT``.  GET neither rolls back a delivered prefix
+nor writes the scalar back.  The private ``file_get`` caller uses RAM
+to check these rules; it passes no address or payload to Blood.
