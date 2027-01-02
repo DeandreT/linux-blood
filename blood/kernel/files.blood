@@ -74,3 +74,22 @@ pub fn file_offset_complete(event: u64, reply: u64) -> u64 {
     if result(reply) != 0i32 { return 0u64 }
     finish(0i32)
 }
+
+// Private growable buffers have their own grant and owner.
+pub fn file_replace_event(event: u64) -> bool {
+    version(event) == 1u8 && bus(event) == 0x91u8 && entry(event) == 0x91u8 &&
+        flags(event) == 0u8 && saved(event) == 0u16 && channel(event) == 9u8
+}
+
+pub fn file_replace(limit: u16) -> u64 {
+    if limit == 0u16 || limit > 256u16 { return 0u64 }
+    request(0xf9u8, 17u8, 1u8, 0u16, limit.to_u32())
+}
+
+pub fn file_replace_complete(event: u64, reply: u64) -> u64 {
+    if !file_replace_event(event) || pc(event) != 1u8 ||
+        reply >> 32u64 != 0xf9110000u64 { return 0u64 }
+    if failed(reply) { return propagate(reply) }
+    if result(reply) != 0i32 { return 0u64 }
+    finish(0i32)
+}
